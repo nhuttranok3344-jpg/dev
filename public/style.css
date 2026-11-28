@@ -3078,4 +3078,29 @@ body.light-mode {
     visibility: visible !important;
     opacity: 1 !important;
 }
+/* M4 SOCIAL — HIỂN THỊ TRÊN ĐIỆN THOẠI */
+@media (max-width: 760px) {
+    #openSocialFromChat {
+        display: none !important;
+    }
 
+    #switchToSocialTop {
+        display: flex !important;
+        position: relative !important;
+        top: auto !important;
+        left: auto !important;
+        transform: none !important;
+
+        flex-shrink: 0;
+        min-width: 105px;
+        height: 36px !important;
+        padding: 0 10px !important;
+
+        font-size: 12px !important;
+        border-radius: 9px !important;
+    }
+
+    .chat-header {
+        position: relative;
+    }
+}
