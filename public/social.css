@@ -1382,3 +1382,468 @@
         transition-duration: .01ms !important;
     }
 }
+
+/* ==========================================
+   M4 SOCIAL — REDESIGN + RESPONSIVE
+========================================== */
+
+.m4-page-switch {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    min-height: 40px;
+    padding: 0 20px;
+    border: 1px solid rgba(110, 130, 255, .35);
+    border-radius: 13px;
+    background: linear-gradient(135deg, #252d50, #171d35);
+    color: #dce3ff;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: .2s ease;
+    z-index: 5;
+}
+
+.m4-page-switch:hover {
+    background: linear-gradient(135deg, #5865f2, #795cff);
+    color: white;
+    box-shadow: 0 5px 22px rgba(88, 101, 242, .3);
+}
+
+.chat-header,
+.social-topbar {
+    position: relative;
+}
+
+/* Ẩn nút cũ ở thanh bên, dùng nút giữa phía trên */
+#openSocialFromChat {
+    display: none !important;
+}
+
+/* SOCIAL LAYOUT */
+
+.social-shell {
+    min-height: 100vh;
+    background: #090c14;
+    color: #edf0ff;
+}
+
+.social-topbar {
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    background: #101522;
+    border-bottom: 1px solid #252c3d;
+}
+
+.social-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 19px;
+    font-weight: 700;
+}
+
+.brand-mark {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: linear-gradient(135deg, #5865f2, #8a5cff);
+    color: white;
+    font-weight: 900;
+}
+
+.topbar-actions button {
+    width: 38px;
+    height: 38px;
+    border: 1px solid #303950;
+    border-radius: 11px;
+    background: #1b2334;
+    color: white;
+    cursor: pointer;
+}
+
+.social-layout {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 720px);
+    justify-content: center;
+    gap: 28px;
+    max-width: 1120px;
+    margin: 28px auto;
+    padding: 0 20px;
+}
+
+.social-left {
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    padding: 16px;
+    border: 1px solid #252d40;
+    border-radius: 18px;
+    background: #111725;
+}
+
+.social-nav {
+    display: grid;
+    gap: 7px;
+}
+
+.social-nav-item,
+#openChatShortcut,
+#openSettingsShortcut {
+    width: 100%;
+    min-height: 43px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 11px;
+    background: transparent;
+    color: #aeb8ce;
+    text-align: left;
+    cursor: pointer;
+    font-size: 14px;
+    transition: .2s;
+}
+
+.social-nav-item:hover,
+.social-nav-item.active {
+    background: #252e49;
+    color: #fff;
+}
+
+.left-divider {
+    height: 1px;
+    margin: 16px 0;
+    background: #293247;
+}
+
+.social-main {
+    width: 100%;
+    min-width: 0;
+}
+
+.social-view h1 {
+    margin: 0 0 20px;
+    font-size: 25px;
+    font-weight: 800;
+}
+
+/* POST COMPOSER */
+
+.composer-card,
+.feed-placeholder,
+.social-profile-header,
+.social-search-card,
+#socialFriendsList,
+#socialGroupsList,
+#allStoriesList {
+    padding: 18px;
+    margin-bottom: 18px;
+    border: 1px solid #273149;
+    border-radius: 17px;
+    background: #111725;
+}
+
+.composer-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+}
+
+.social-avatar,
+.social-profile-avatar {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #5865f2, #9b59ff);
+    color: white;
+    font-weight: 800;
+}
+
+#socialPostText {
+    width: 100%;
+    min-height: 95px;
+    resize: vertical;
+    padding: 13px;
+    border: 1px solid #303b52;
+    border-radius: 13px;
+    outline: none;
+    background: #0b101b;
+    color: #f4f5ff;
+    font: inherit;
+}
+
+#socialPostText:focus,
+.social-search-card input:focus,
+#friendProfileSearch:focus {
+    border-color: #7180ff;
+}
+
+.composer-bottom {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 14px;
+}
+
+.composer-bottom label,
+.composer-bottom select,
+.composer-bottom button,
+#findProfileButton,
+#createGroupButton,
+#publishStoryButton,
+#editProfileButton {
+    min-height: 39px;
+    padding: 0 14px;
+    border: 1px solid #303b52;
+    border-radius: 10px;
+    background: #1b2538;
+    color: #dbe2ff;
+    cursor: pointer;
+}
+
+.composer-bottom button,
+#publishStoryButton,
+#createGroupButton {
+    border: 0;
+    background: linear-gradient(135deg, #5865f2, #795cff);
+    color: white;
+    font-weight: 700;
+}
+
+#postFeedback,
+#storyFeedback {
+    margin-top: 10px;
+    color: #aab7d5;
+    font-size: 13px;
+}
+
+/* FEED */
+
+.social-feed-list {
+    display: grid;
+    gap: 17px;
+}
+
+.feed-placeholder {
+    color: #8d9ab4;
+    text-align: center;
+}
+
+/* PROFILE */
+
+.social-profile-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 15px;
+}
+
+.social-profile-avatar {
+    width: 68px;
+    height: 68px;
+    font-size: 24px;
+}
+
+.social-profile-header h2 {
+    font-size: 19px;
+}
+
+.social-profile-header p {
+    margin-top: 5px;
+    color: #98a5bf;
+}
+
+.social-profile-header button {
+    margin-left: auto;
+}
+
+/* SEARCH + STORY */
+
+.social-search-card {
+    display: flex;
+    gap: 10px;
+}
+
+.social-search-card input {
+    flex: 1;
+    min-width: 0;
+    height: 42px;
+    padding: 0 13px;
+    border: 1px solid #303b52;
+    border-radius: 10px;
+    outline: none;
+    background: #0b101b;
+    color: white;
+}
+
+#storyText {
+    width: 100%;
+    min-height: 110px;
+    margin-bottom: 12px;
+    padding: 13px;
+    border: 1px solid #303b52;
+    border-radius: 12px;
+    outline: none;
+    background: #111725;
+    color: white;
+    font: inherit;
+}
+
+#storyPrivacy {
+    min-height: 39px;
+    margin-right: 8px;
+    padding: 0 12px;
+    border: 1px solid #303b52;
+    border-radius: 9px;
+    background: #1b2538;
+    color: white;
+}
+
+/* MOBILE */
+
+@media (max-width: 760px) {
+    .m4-page-switch {
+        min-height: 36px;
+        padding: 0 12px;
+        font-size: 12px;
+        border-radius: 10px;
+    }
+
+    .chat-header {
+        justify-content: space-between;
+        gap: 8px;
+        padding-right: 8px;
+    }
+
+    .chat-user {
+        min-width: 0;
+        flex: 1;
+    }
+
+    .chat-user-info {
+        min-width: 0;
+    }
+
+    .chat-user-info strong,
+    .chat-user-info span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .social-topbar {
+        height: 58px;
+        padding: 0 12px;
+    }
+
+    .social-brand {
+        font-size: 15px;
+    }
+
+    .social-layout {
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+        margin: 14px auto;
+        padding: 0 12px;
+    }
+
+    .social-left {
+        position: static;
+        padding: 9px;
+        overflow: hidden;
+    }
+
+    .social-nav {
+        display: flex;
+        gap: 7px;
+        overflow-x: auto;
+        scrollbar-width: none;
+    }
+
+    .social-nav::-webkit-scrollbar {
+        display: none;
+    }
+
+    .social-nav-item {
+        width: auto;
+        min-width: max-content;
+        min-height: 39px;
+        padding: 0 12px;
+        text-align: center;
+    }
+
+    .left-divider,
+    #openChatShortcut,
+    #openSettingsShortcut {
+        display: none;
+    }
+
+    .social-view h1 {
+        font-size: 21px;
+    }
+
+    .composer-card {
+        padding: 13px;
+    }
+
+    .composer-top {
+        gap: 9px;
+    }
+
+    .social-avatar {
+        width: 38px;
+        height: 38px;
+    }
+
+    .composer-bottom {
+        gap: 8px;
+    }
+
+    .composer-bottom label,
+    .composer-bottom select,
+    .composer-bottom button {
+        flex: 1;
+        min-width: 0;
+        justify-content: center;
+        font-size: 12px;
+        padding: 0 8px;
+    }
+
+    .social-profile-header {
+        align-items: flex-start;
+    }
+
+    .social-profile-header button {
+        width: 100%;
+        margin-left: 0;
+    }
+
+    .social-search-card {
+        flex-direction: column;
+    }
+
+    .social-search-card button {
+        min-height: 40px;
+    }
+
+    #storyPrivacy,
+    #publishStoryButton {
+        margin: 5px 0;
+    }
+}
+
