@@ -3011,3 +3011,71 @@ body.light-mode {
         display: none !important;
     }
 }
+
+/* =========================================
+   M4 SOCIAL SWITCH — FIX MOBILE
+========================================= */
+
+#switchToSocialTop {
+    display: flex !important;
+    position: fixed !important;
+    top: 10px !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    z-index: 99999 !important;
+
+    width: auto !important;
+    min-width: 125px;
+    height: 40px !important;
+    padding: 0 17px !important;
+
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 8px;
+
+    border: 1px solid #6575ff !important;
+    border-radius: 12px !important;
+
+    background: linear-gradient(135deg, #5865f2, #795cff) !important;
+    color: white !important;
+
+    font-size: 13px !important;
+    font-weight: 800 !important;
+
+    box-shadow: 0 5px 22px rgba(88, 101, 242, .4);
+    cursor: pointer;
+}
+
+/* Trên PC cũng giữ nút ở giữa header */
+@media (min-width: 761px) {
+    #switchToSocialTop {
+        position: absolute !important;
+        top: 50% !important;
+        left: 50% !important;
+        transform: translate(-50%, -50%) !important;
+    }
+}
+
+/* Nút quay lại Chat */
+#switchToChatTop {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    position: absolute !important;
+    left: 50% !important;
+    top: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    z-index: 99999 !important;
+}
+
+/* Không hiện nút Chat khi đang ở Social */
+#legacyChatApp[hidden] #switchToSocialTop {
+    display: none !important;
+}
+
+/* Đảm bảo nút không bị phần tử khác che */
+#legacyChatApp:not([hidden]) #switchToSocialTop {
+    visibility: visible !important;
+    opacity: 1 !important;
+}
+
