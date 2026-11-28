@@ -1,29 +1,15 @@
 
-
 "use strict";
 
 /* =========================================================
-   M4 CHAT - APP.JS
-   FULL RESPONSIVE VERSION
-   - PC + Mobile
-   - Auth
-   - Socket.IO
-   - Friends
-   - Friend requests
-   - Private messages
-   - Message history
-   - Image messages
-   - Reply
-   - Typing
-   - Avatar
-   - Username
-   - Settings
-   - Dark mode
-   - Sound
-   - Mobile sidebar
-   - Mobile chat back
-   - Mobile keyboard / viewport
-   - M4 SOCIAL ACCOUNT BRIDGE
+   M4 CHAT + M4 SOCIAL - APP.JS
+   - Giữ chức năng M4 Chat gốc
+   - Đăng bài viết
+   - Đăng ảnh bài viết
+   - Xem trước ảnh
+   - Bảng tin
+   - Xóa bài viết
+   - Trang cá nhân và bài viết cá nhân
 ========================================================= */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -94,6 +80,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const darkToggle = $("darkToggle");
 
+    /* M4 SOCIAL */
+
+    const socialPostText = $("socialPostText");
+    const socialPostMedia = $("socialPostMedia");
+    const publishPostButton = $("publishPostButton");
+    const postFeedback = $("postFeedback");
+    const socialFeedList = $("socialFeedList");
+    const composerAvatar = $("composerAvatar");
+
+    const socialProfileAvatar = $("socialProfileAvatar");
+    const socialProfileName = $("socialProfileName");
+    const socialProfileBio = $("socialProfileBio");
+    const socialProfilePosts = $("socialProfilePosts");
+
     /* =====================================================
        STATE
     ===================================================== */
@@ -114,15 +114,127 @@ document.addEventListener("DOMContentLoaded", () => {
 
     let mobileChatOpen = false;
 
+    /* SOCIAL STATE */
+
+    let selectedPostImage = "";
+    let socialPosts = [];
+    let socialFeedLoading = false;
+    let socialPreviewElement = null;
+
+    /* =====================================================
+       HELPERS
+    ===================================================== */
+
+    function normalize(value) {
+        return String(value || "").trim().toLowerCase();
+    }
+
+    function escapeHTML(value) {
+        const div = document.createElement("div");
+        div.textContent = String(value ?? "");
+        return div.innerHTML;
+    }
+
+    function getInitial(username) {
+        const value = String(username || "?").trim();
+        return value.charAt(0).toUpperCase() || "?";
+    }
+
+    function setMessage(element, text) {
+        if (element) element.textContent = text || "";
+    }
+
+    function isCurrentUser(username) {
+        return !!currentUser &&
+            normalize(currentUser.username) === normalize(username);
+    }
+
+    function createClientID() {
+        return Date.now().toString(36) + "-" +
+            Math.random().toString(36).slice(2, 12);
+    }
+
+    function formatTime(timestamp) {
+        if (timestamp === undefined || timestamp === null) return "";
+
+        let value = Number(timestamp);
+
+        if (Number.isFinite(value) && value < 100000000000) {
+            value *= 1000;
+        }
+
+        if (!Number.isFinite(value)) return "";
+
+        try {
+            return new Date(value).toLocaleString("vi-VN", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit"
+            });
+        } catch {
+            return "";
+        }
+    }
+
+    /* =====================================================
+       AVATAR
+    ===================================================== */
+
+    function isImageAvatar(value) {
+        if (!value) return false;
+
+        const avatar = String(value).trim();
+
+        return (
+            avatar.startsWith("data:image/") ||
+            avatar.startsWith("blob:") ||
+            avatar.startsWith("https://") ||
+            avatar.startsWith("http://") ||
+            avatar.startsWith("/")
+        );
+    }
+
+    function renderAvatar(value, username = "") {
+        const avatar = String(
+            value || getInitial(username)
+        ).trim();
+
+        if (isImageAvatar(avatar)) {
+            return `
+                <img
+                    class="avatar-image"
+                    src="${escapeHTML(avatar)}"
+                    alt="${escapeHTML(username || "Avatar")}"
+                    loading="lazy"
+                >
+            `;
+        }
+
+        return `
+            <span class="avatar-letter">
+                ${escapeHTML(avatar || getInitial(username))}
+            </span>
+        `;
+    }
+
+    function setAvatarElement(element, avatar, username) {
+        if (!element) return;
+        element.innerHTML = renderAvatar(avatar, username);
+    }
+
+    function avatarValue(user) {
+        if (!user) return "";
+        return user.avatar || getInitial(user.username);
+    }
+
     /* =====================================================
        M4 SOCIAL ACCOUNT BRIDGE
     ===================================================== */
 
     function syncM4SocialAccount() {
-
-        if (!currentUser || !currentUser.username) {
-            return;
-        }
+        if (!currentUser || !currentUser.username) return;
 
         const socialUser = {
             username: String(currentUser.username),
@@ -132,26 +244,13 @@ document.addEventListener("DOMContentLoaded", () => {
             )
         };
 
-        /*
-           Cầu nối tài khoản giữa M4 Chat và M4 Social.
-           Social có thể đọc thông tin qua window.M4Auth.
-        */
-
         window.M4Auth = Object.freeze(socialUser);
-
-        /*
-           Phát sự kiện để Social cập nhật giao diện.
-        */
 
         window.dispatchEvent(
             new CustomEvent("m4:auth-ready", {
                 detail: socialUser
             })
         );
-
-        /*
-           Đồng bộ các phần tử Social nếu chúng tồn tại.
-        */
 
         const socialName = $("socialMyName");
         const socialUsername = $("socialMyUsername");
@@ -162,8 +261,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         if (socialUsername) {
-            socialUsername.textContent =
-                "@" + socialUser.username;
+            socialUsername.textContent = "@" + socialUser.username;
         }
 
         if (socialAvatar) {
@@ -173,24 +271,37 @@ document.addEventListener("DOMContentLoaded", () => {
             );
         }
 
-        document
-            .querySelectorAll("[data-m4-social-username]")
+        document.querySelectorAll("[data-m4-social-username]")
             .forEach(element => {
                 element.textContent = socialUser.username;
             });
 
-        document
-            .querySelectorAll("[data-m4-social-avatar]")
+        document.querySelectorAll("[data-m4-social-avatar]")
             .forEach(element => {
                 element.innerHTML = renderAvatar(
                     socialUser.avatar,
                     socialUser.username
                 );
             });
+
+        setAvatarElement(
+            composerAvatar,
+            socialUser.avatar,
+            socialUser.username
+        );
+
+        setAvatarElement(
+            socialProfileAvatar,
+            socialUser.avatar,
+            socialUser.username
+        );
+
+        if (socialProfileName) {
+            socialProfileName.textContent = socialUser.username;
+        }
     }
 
     function clearM4SocialAccount() {
-
         window.M4Auth = null;
 
         window.dispatchEvent(
@@ -201,13 +312,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const socialUsername = $("socialMyUsername");
         const socialAvatar = $("socialMyAvatar");
 
-        if (socialName) {
-            socialName.textContent = "Chưa đăng nhập";
-        }
-
-        if (socialUsername) {
-            socialUsername.textContent = "";
-        }
+        if (socialName) socialName.textContent = "Chưa đăng nhập";
+        if (socialUsername) socialUsername.textContent = "";
 
         if (socialAvatar) {
             socialAvatar.innerHTML = renderAvatar("", "User");
@@ -215,13 +321,430 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     /* =====================================================
+       M4 SOCIAL - IMAGE PREVIEW
+    ===================================================== */
+
+    function removeSocialPreview() {
+        if (socialPreviewElement) {
+            socialPreviewElement.remove();
+            socialPreviewElement = null;
+        }
+    }
+
+    function showSocialPreview(image) {
+        removeSocialPreview();
+
+        const composer = socialPostText?.closest(".composer-card");
+
+        if (!composer) return;
+
+        socialPreviewElement = document.createElement("div");
+        socialPreviewElement.className = "social-post-preview";
+
+        const img = document.createElement("img");
+        img.src = image;
+        img.alt = "Ảnh xem trước bài viết";
+
+        const removeButton = document.createElement("button");
+        removeButton.type = "button";
+        removeButton.textContent = "×";
+        removeButton.className = "social-preview-remove";
+        removeButton.setAttribute("aria-label", "Bỏ ảnh");
+
+        removeButton.addEventListener("click", () => {
+            selectedPostImage = "";
+
+            if (socialPostMedia) {
+                socialPostMedia.value = "";
+            }
+
+            removeSocialPreview();
+            setMessage(postFeedback, "Đã bỏ ảnh.");
+        });
+
+        socialPreviewElement.appendChild(img);
+        socialPreviewElement.appendChild(removeButton);
+
+        const bottom = composer.querySelector(".composer-bottom");
+
+        if (bottom) {
+            composer.insertBefore(socialPreviewElement, bottom);
+        } else {
+            composer.appendChild(socialPreviewElement);
+        }
+    }
+
+    function readSocialImage(file) {
+        if (!file) return;
+
+        if (!file.type.startsWith("image/")) {
+            setMessage(postFeedback, "Vui lòng chọn file ảnh.");
+            socialPostMedia.value = "";
+            return;
+        }
+
+        if (file.size > 7 * 1024 * 1024) {
+            setMessage(postFeedback, "Ảnh quá lớn. Dung lượng tối đa 7MB.");
+            socialPostMedia.value = "";
+            return;
+        }
+
+        setMessage(postFeedback, "Đang đọc ảnh...");
+
+        const reader = new FileReader();
+
+        reader.onload = () => {
+            const result = String(reader.result || "");
+
+            if (!result.startsWith("data:image/")) {
+                setMessage(postFeedback, "Không thể đọc ảnh.");
+                return;
+            }
+
+            selectedPostImage = result;
+            showSocialPreview(result);
+
+            setMessage(postFeedback, "Đã chọn ảnh. Bạn có thể đăng bài.");
+        };
+
+        reader.onerror = () => {
+            setMessage(postFeedback, "Không đọc được ảnh.");
+        };
+
+        reader.readAsDataURL(file);
+    }
+
+    socialPostMedia?.addEventListener("change", () => {
+        const file = socialPostMedia.files?.[0];
+
+        if (file) {
+            readSocialImage(file);
+        }
+    });
+
+    /* =====================================================
+       M4 SOCIAL - RENDER POSTS
+    ===================================================== */
+
+    function renderSocialPost(post, target = socialFeedList) {
+        if (!target || !post) return;
+
+        const article = document.createElement("article");
+        article.className = "social-post-card";
+        article.dataset.postId = String(post.id || "");
+
+        const username = String(post.username || "User");
+        const avatar = post.avatar || getInitial(username);
+        const content = String(post.content || "");
+        const image = String(post.image || "");
+        const time = formatTime(post.createdAt || post.time);
+
+        const header = document.createElement("div");
+        header.className = "social-post-header";
+
+        const avatarBox = document.createElement("div");
+        avatarBox.className = "social-post-avatar";
+        avatarBox.innerHTML = renderAvatar(avatar, username);
+
+        const authorBox = document.createElement("div");
+        authorBox.className = "social-post-author";
+
+        const authorName = document.createElement("strong");
+        authorName.textContent = username;
+
+        const timeText = document.createElement("small");
+        timeText.textContent = time;
+
+        authorBox.appendChild(authorName);
+        authorBox.appendChild(timeText);
+
+        header.appendChild(avatarBox);
+        header.appendChild(authorBox);
+
+        article.appendChild(header);
+
+        if (content) {
+            const contentBox = document.createElement("div");
+            contentBox.className = "social-post-content";
+            contentBox.textContent = content;
+            article.appendChild(contentBox);
+        }
+
+        if (image) {
+            const imageBox = document.createElement("div");
+            imageBox.className = "social-post-image-wrap";
+
+            const img = document.createElement("img");
+            img.className = "social-post-image";
+            img.src = image;
+            img.alt = "Ảnh bài viết";
+            img.loading = "lazy";
+
+            imageBox.appendChild(img);
+            article.appendChild(imageBox);
+        }
+
+        if (post.mine) {
+            const actions = document.createElement("div");
+            actions.className = "social-post-actions";
+
+            const deleteButton = document.createElement("button");
+            deleteButton.type = "button";
+            deleteButton.className = "delete-post-button";
+            deleteButton.textContent = "Xóa bài viết";
+
+            deleteButton.addEventListener("click", async () => {
+                const confirmed = window.confirm(
+                    "Bạn có chắc muốn xóa bài viết này?"
+                );
+
+                if (!confirmed) return;
+
+                deleteButton.disabled = true;
+                deleteButton.textContent = "Đang xóa...";
+
+                try {
+                    await requestJSON(
+                        `/api/posts/${encodeURIComponent(post.id)}`,
+                        { method: "DELETE" }
+                    );
+
+                    socialPosts = socialPosts.filter(
+                        item => String(item.id) !== String(post.id)
+                    );
+
+                    article.remove();
+
+                    if (socialFeedList && !socialFeedList.children.length) {
+                        socialFeedList.textContent = "Chưa có bài viết.";
+                    }
+
+                    if (socialProfilePosts) {
+                        renderOwnProfilePosts();
+                    }
+
+                    setMessage(postFeedback, "Đã xóa bài viết.");
+                } catch (error) {
+                    deleteButton.disabled = false;
+                    deleteButton.textContent = "Xóa bài viết";
+                    alert(error.message || "Không thể xóa bài viết.");
+                }
+            });
+
+            actions.appendChild(deleteButton);
+            article.appendChild(actions);
+        }
+
+        target.appendChild(article);
+    }
+
+    function renderSocialFeed() {
+        if (!socialFeedList) return;
+
+        socialFeedList.innerHTML = "";
+
+        if (!socialPosts.length) {
+            socialFeedList.textContent = "Chưa có bài viết.";
+            return;
+        }
+
+        socialPosts.forEach(post => {
+            renderSocialPost(post, socialFeedList);
+        });
+    }
+
+    function renderOwnProfilePosts() {
+        if (!socialProfilePosts) return;
+
+        socialProfilePosts.innerHTML = "";
+
+        const ownPosts = socialPosts.filter(post =>
+            normalize(post.username) === normalize(currentUser?.username)
+        );
+
+        if (!ownPosts.length) {
+            socialProfilePosts.textContent = "Bạn chưa có bài viết nào.";
+            return;
+        }
+
+        ownPosts.forEach(post => {
+            renderSocialPost(post, socialProfilePosts);
+        });
+    }
+
+    /* =====================================================
+       M4 SOCIAL - LOAD FEED
+    ===================================================== */
+
+    async function loadSocialFeed() {
+        if (!currentUser || socialFeedLoading) return;
+
+        socialFeedLoading = true;
+
+        if (socialFeedList && !socialPosts.length) {
+            socialFeedList.textContent = "Đang tải bài viết...";
+        }
+
+        try {
+            const data = await requestJSON("/api/posts?limit=50");
+
+            socialPosts = Array.isArray(data.posts)
+                ? data.posts
+                : [];
+
+            renderSocialFeed();
+            renderOwnProfilePosts();
+
+        } catch (error) {
+            console.error("[SOCIAL FEED]", error);
+
+            if (socialFeedList) {
+                socialFeedList.textContent =
+                    error.message || "Không thể tải bảng tin.";
+            }
+        } finally {
+            socialFeedLoading = false;
+        }
+    }
+
+    /* =====================================================
+       M4 SOCIAL - PUBLISH POST
+    ===================================================== */
+
+    async function publishSocialPost() {
+        if (!currentUser) {
+            setMessage(postFeedback, "Bạn cần đăng nhập trước.");
+            return;
+        }
+
+        const content = socialPostText?.value?.trim() || "";
+
+        if (!content && !selectedPostImage) {
+            setMessage(postFeedback, "Hãy nhập nội dung hoặc chọn ảnh.");
+            socialPostText?.focus();
+            return;
+        }
+
+        if (publishPostButton) {
+            publishPostButton.disabled = true;
+            publishPostButton.textContent = "Đang đăng...";
+        }
+
+        setMessage(postFeedback, "Đang gửi bài viết lên máy chủ...");
+
+        try {
+            const data = await requestJSON("/api/posts", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    content,
+                    image: selectedPostImage
+                })
+            });
+
+            if (data.post) {
+                const exists = socialPosts.some(
+                    post => String(post.id) === String(data.post.id)
+                );
+
+                if (!exists) {
+                    socialPosts.unshift(data.post);
+                }
+            }
+
+            if (socialPostText) socialPostText.value = "";
+            if (socialPostMedia) socialPostMedia.value = "";
+
+            selectedPostImage = "";
+            removeSocialPreview();
+
+            renderSocialFeed();
+            renderOwnProfilePosts();
+
+            setMessage(
+                postFeedback,
+                data.message || "Đăng bài thành công!"
+            );
+
+        } catch (error) {
+            console.error("[PUBLISH POST]", error);
+
+            setMessage(
+                postFeedback,
+                error.message || "Không thể đăng bài viết."
+            );
+        } finally {
+            if (publishPostButton) {
+                publishPostButton.disabled = false;
+                publishPostButton.textContent = "Đăng bài";
+            }
+        }
+    }
+
+    publishPostButton?.addEventListener(
+        "click",
+        publishSocialPost
+    );
+
+    socialPostText?.addEventListener("keydown", event => {
+        if (
+            event.key === "Enter" &&
+            (event.ctrlKey || event.metaKey)
+        ) {
+            event.preventDefault();
+            publishSocialPost();
+        }
+    });
+
+    /* =====================================================
+       M4 SOCIAL - PROFILE
+    ===================================================== */
+
+    function updateSocialProfile() {
+        if (!currentUser) return;
+
+        setAvatarElement(
+            socialProfileAvatar,
+            currentUser.avatar,
+            currentUser.username
+        );
+
+        if (socialProfileName) {
+            socialProfileName.textContent = currentUser.username;
+        }
+
+        if (socialProfileBio && !socialProfileBio.textContent.trim()) {
+            socialProfileBio.textContent = "Chưa có tiểu sử.";
+        }
+
+        renderOwnProfilePosts();
+    }
+
+    /* Tải lại bảng tin khi người dùng mở mục Bảng tin */
+
+    document.querySelectorAll('[data-social-view="feed"]').forEach(button => {
+        button.addEventListener("click", () => {
+            loadSocialFeed();
+        });
+    });
+
+    /* Tải bài viết cá nhân khi mở Hồ sơ */
+
+    document.querySelectorAll('[data-social-view="profile"]').forEach(button => {
+        button.addEventListener("click", () => {
+            updateSocialProfile();
+            loadSocialFeed();
+        });
+    });
+
+    /* =====================================================
        RESPONSIVE HELPERS
     ===================================================== */
 
     function isMobile() {
-        return window.matchMedia(
-            "(max-width: 768px)"
-        ).matches;
+        return window.matchMedia("(max-width: 768px)").matches;
     }
 
     function rootElement() {
@@ -245,50 +768,30 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const mobileMenuButton = document.querySelector(
-        "#mobileMenuButton, " +
-        "#menuButton, " +
-        ".mobile-menu-button, " +
-        ".menu-button, " +
-        "[data-mobile-menu]"
+        "#mobileMenuButton, #menuButton, .mobile-menu-button, .menu-button, [data-mobile-menu]"
     );
 
     const sidebar = document.querySelector(
-        "#sidebar, " +
-        ".sidebar, " +
-        ".chat-sidebar, " +
-        ".left-sidebar"
+        "#sidebar, .sidebar, .chat-sidebar, .left-sidebar"
     );
 
     const mobileBackButton = document.querySelector(
-        "#mobileBackButton, " +
-        "#backButton, " +
-        ".mobile-back-button, " +
-        ".chat-back-button, " +
-        "[data-mobile-back]"
+        "#mobileBackButton, #backButton, .mobile-back-button, .chat-back-button, [data-mobile-back]"
     );
 
     const chatMain = document.querySelector(
-        "#chatMain, " +
-        ".chat-main, " +
-        ".main-chat, " +
-        ".chat-container"
+        "#chatMain, .chat-main, .main-chat, .chat-container"
     );
 
     function setMobileMenu(open) {
-
-        if (!isMobile()) {
-            open = false;
-        }
+        if (!isMobile()) open = false;
 
         toggleClass(sidebar, "mobile-open", open);
         toggleClass(bodyElement(), "sidebar-open", open);
     }
 
     function openMobileChat() {
-
-        if (!isMobile()) {
-            return;
-        }
+        if (!isMobile()) return;
 
         mobileChatOpen = true;
 
@@ -299,10 +802,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function closeMobileChat() {
-
-        if (!isMobile()) {
-            return;
-        }
+        if (!isMobile()) return;
 
         mobileChatOpen = false;
 
@@ -313,28 +813,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
         currentChatUser = null;
 
-        if (channelName) {
-            channelName.textContent = "M4 CHAT";
-        }
-
-        if (channelTopic) {
-            channelTopic.textContent =
-                "Chọn một người để bắt đầu chat";
-        }
-
-        if (privateUsername) {
-            privateUsername.textContent = "";
-        }
-
-        if (typingBox) {
-            typingBox.textContent = "";
-        }
+        if (channelName) channelName.textContent = "M4 CHAT";
+        if (channelTopic) channelTopic.textContent = "Chọn một người để bắt đầu chat";
+        if (privateUsername) privateUsername.textContent = "";
+        if (typingBox) typingBox.textContent = "";
 
         clearMessages();
 
-        if (welcome) {
-            welcome.style.display = "";
-        }
+        if (welcome) welcome.style.display = "";
 
         document.querySelectorAll(".dm-user").forEach(element => {
             element.classList.remove("active");
@@ -342,45 +828,30 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     mobileMenuButton?.addEventListener("click", event => {
-
         event.preventDefault();
 
-        if (!isMobile()) {
-            return;
-        }
+        if (!isMobile()) return;
 
         const open = !sidebar?.classList.contains("mobile-open");
-
         setMobileMenu(open);
     });
 
     mobileBackButton?.addEventListener("click", event => {
-
         event.preventDefault();
         closeMobileChat();
     });
 
     document.addEventListener("click", event => {
+        if (!isMobile()) return;
 
-        if (!isMobile()) {
-            return;
-        }
-
-        if (
-            !sidebar ||
-            !sidebar.classList.contains("mobile-open")
-        ) {
-            return;
-        }
+        if (!sidebar || !sidebar.classList.contains("mobile-open")) return;
 
         const target = event.target;
 
         if (
             sidebar.contains(target) ||
             mobileMenuButton?.contains(target)
-        ) {
-            return;
-        }
+        ) return;
 
         setMobileMenu(false);
     });
@@ -390,10 +861,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function updateMobileViewport() {
-
-        if (!window.visualViewport) {
-            return;
-        }
+        if (!window.visualViewport) return;
 
         const viewport = window.visualViewport;
 
@@ -403,220 +871,61 @@ document.addEventListener("DOMContentLoaded", () => {
         );
 
         if (isMobile() && messageInput) {
-
             requestAnimationFrame(() => {
-
                 if (document.activeElement === messageInput) {
-
                     setTimeout(() => {
-
                         try {
                             messageInput.scrollIntoView({
                                 block: "nearest",
                                 inline: "nearest"
                             });
                         } catch {}
-
                     }, 50);
                 }
             });
         }
     }
 
-    window.visualViewport?.addEventListener(
-        "resize",
-        updateMobileViewport
-    );
-
-    window.visualViewport?.addEventListener(
-        "scroll",
-        updateMobileViewport
-    );
+    window.visualViewport?.addEventListener("resize", updateMobileViewport);
+    window.visualViewport?.addEventListener("scroll", updateMobileViewport);
 
     window.addEventListener("resize", () => {
-
         updateMobileViewport();
 
         if (!isMobile()) {
-
             removeClass(bodyElement(), "mobile-chat-open");
             removeClass(bodyElement(), "sidebar-open");
             removeClass(sidebar, "mobile-open");
             removeClass(chatMain, "mobile-active");
-
             mobileChatOpen = false;
-
-        } else if (currentChatUser) {
-
-            if (mobileChatOpen) {
-
-                addClass(bodyElement(), "mobile-chat-open");
-                addClass(chatMain, "mobile-active");
-            }
+        } else if (currentChatUser && mobileChatOpen) {
+            addClass(bodyElement(), "mobile-chat-open");
+            addClass(chatMain, "mobile-active");
         }
     });
 
     updateMobileViewport();
 
     /* =====================================================
-       HELPERS
-    ===================================================== */
-
-    function normalize(value) {
-
-        return String(value || "")
-            .trim()
-            .toLowerCase();
-    }
-
-    function escapeHTML(value) {
-
-        const div = document.createElement("div");
-
-        div.textContent = String(value ?? "");
-
-        return div.innerHTML;
-    }
-
-    function getInitial(username) {
-
-        const value = String(username || "?").trim();
-
-        return value.charAt(0).toUpperCase() || "?";
-    }
-
-    function setMessage(element, text) {
-
-        if (element) {
-            element.textContent = text || "";
-        }
-    }
-
-    function isCurrentUser(username) {
-
-        if (!currentUser) {
-            return false;
-        }
-
-        return (
-            normalize(currentUser.username) ===
-            normalize(username)
-        );
-    }
-
-    function createClientID() {
-
-        return (
-            Date.now().toString(36) +
-            "-" +
-            Math.random().toString(36).slice(2, 12)
-        );
-    }
-
-    /* =====================================================
-       AVATAR
-    ===================================================== */
-
-    function isImageAvatar(value) {
-
-        if (!value) {
-            return false;
-        }
-
-        const avatar = String(value).trim();
-
-        return (
-            avatar.startsWith("data:image/") ||
-            avatar.startsWith("blob:") ||
-            avatar.startsWith("https://") ||
-            avatar.startsWith("http://") ||
-            avatar.startsWith("/")
-        );
-    }
-
-    function renderAvatar(value, username = "") {
-
-        const avatar = String(
-            value || getInitial(username)
-        ).trim();
-
-        if (isImageAvatar(avatar)) {
-
-            return `
-                <img
-                    class="avatar-image"
-                    src="${escapeHTML(avatar)}"
-                    alt="${escapeHTML(username || "Avatar")}"
-                    loading="lazy"
-                >
-            `;
-        }
-
-        return `
-            <span class="avatar-letter">
-                ${escapeHTML(avatar || getInitial(username))}
-            </span>
-        `;
-    }
-
-    function setAvatarElement(element, avatar, username) {
-
-        if (!element) {
-            return;
-        }
-
-        element.innerHTML = renderAvatar(avatar, username);
-    }
-
-    function avatarValue(user) {
-
-        if (!user) {
-            return "";
-        }
-
-        return user.avatar || getInitial(user.username);
-    }
-
-    /* =====================================================
        LOADING
     ===================================================== */
 
     function showLoadingState() {
-
-        if (usernameText) {
-            usernameText.textContent = "Đang xác thực...";
-        }
-
-        if (accountUsername) {
-            accountUsername.textContent = "Đang xác thực...";
-        }
-
-        if (messageInput) {
-            messageInput.disabled = true;
-        }
-
-        if (sendButton) {
-            sendButton.disabled = true;
-        }
+        if (usernameText) usernameText.textContent = "Đang xác thực...";
+        if (accountUsername) accountUsername.textContent = "Đang xác thực...";
+        if (messageInput) messageInput.disabled = true;
+        if (sendButton) sendButton.disabled = true;
     }
 
     function showLoggedOut() {
+        if (usernameText) usernameText.textContent = "Chưa đăng nhập";
+        if (accountUsername) accountUsername.textContent = "Chưa đăng nhập";
+        if (messageInput) messageInput.disabled = true;
+        if (sendButton) sendButton.disabled = true;
 
-        if (usernameText) {
-            usernameText.textContent = "Chưa đăng nhập";
-        }
-
-        if (accountUsername) {
-            accountUsername.textContent = "Chưa đăng nhập";
-        }
-
-        if (messageInput) {
-            messageInput.disabled = true;
-        }
-
-        if (sendButton) {
-            sendButton.disabled = true;
-        }
+        if (socialPostText) socialPostText.disabled = true;
+        if (socialPostMedia) socialPostMedia.disabled = true;
+        if (publishPostButton) publishPostButton.disabled = true;
 
         clearM4SocialAccount();
     }
@@ -626,31 +935,20 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function updateCurrentUserUI() {
-
-        if (!currentUser) {
-            return;
-        }
+        if (!currentUser) return;
 
         const username = currentUser.username || "User";
         const avatar = avatarValue(currentUser);
 
-        if (usernameText) {
-            usernameText.textContent = username;
-        }
-
-        if (accountUsername) {
-            accountUsername.textContent = username;
-        }
+        if (usernameText) usernameText.textContent = username;
+        if (accountUsername) accountUsername.textContent = username;
 
         setAvatarElement(userAvatar, avatar, username);
         setAvatarElement(accountAvatar, avatar, username);
         setAvatarElement(settingsAvatar, avatar, username);
 
-        /*
-           Đồng bộ tài khoản sang M4 Social.
-        */
-
         syncM4SocialAccount();
+        updateSocialProfile();
     }
 
     /* =====================================================
@@ -658,7 +956,6 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     async function requestJSON(url, options = {}) {
-
         const response = await fetch(url, {
             credentials: "include",
             ...options
@@ -673,7 +970,6 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         if (!response.ok) {
-
             throw new Error(
                 data.error ||
                 data.message ||
@@ -689,15 +985,10 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     async function loadCurrentUser() {
-
         try {
-
-            const data = await requestJSON(
-                "/api/me",
-                {
-                    method: "GET"
-                }
-            );
+            const data = await requestJSON("/api/me", {
+                method: "GET"
+            });
 
             if (
                 !data ||
@@ -710,26 +1001,24 @@ document.addEventListener("DOMContentLoaded", () => {
 
             currentUser = {
                 username: String(data.user.username),
-
-                avatar:
-                    data.user.avatar ||
-                    getInitial(data.user.username)
+                avatar: data.user.avatar || getInitial(data.user.username)
             };
 
             updateCurrentUserUI();
 
+            if (socialPostText) socialPostText.disabled = false;
+            if (socialPostMedia) socialPostMedia.disabled = false;
+            if (publishPostButton) publishPostButton.disabled = false;
+
             return true;
 
         } catch (error) {
-
             console.error("[AUTH]", error);
 
             showLoggedOut();
 
             setTimeout(() => {
-
                 window.location.replace("/login.html");
-
             }, 500);
 
             return false;
@@ -741,43 +1030,27 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function connectSocket() {
-
-        if (!currentUser) {
-            return;
-        }
+        if (!currentUser) return;
 
         if (typeof io !== "function") {
-
-            console.error(
-                "[SOCKET] Socket.IO chưa được tải."
-            );
-
+            console.error("[SOCKET] Socket.IO chưa được tải.");
             return;
         }
 
         if (socket) {
-
             try {
                 socket.disconnect();
             } catch {}
-
             socket = null;
         }
 
         socket = io({
-            transports: [
-                "websocket",
-                "polling"
-            ],
+            transports: ["websocket", "polling"],
             withCredentials: true
         });
 
         socket.on("connect", () => {
-
-            console.log(
-                "[SOCKET] Connected:",
-                socket.id
-            );
+            console.log("[SOCKET] Connected:", socket.id);
 
             socket.emit("user_online", {
                 username: currentUser.username,
@@ -786,33 +1059,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
             loadFriends();
             loadFriendRequests();
+            loadSocialFeed();
 
-            if (currentChatUser) {
-                requestHistory();
-            }
+            if (currentChatUser) requestHistory();
         });
 
         socket.on("connect_error", error => {
-
-            console.error(
-                "[SOCKET] Connection error:",
-                error
-            );
+            console.error("[SOCKET] Connection error:", error);
         });
 
         socket.on("disconnect", reason => {
-
-            console.log(
-                "[SOCKET] Disconnected:",
-                reason
-            );
+            console.log("[SOCKET] Disconnected:", reason);
         });
 
         socket.on("current_user", user => {
-
-            if (!user) {
-                return;
-            }
+            if (!user) return;
 
             currentUser = {
                 ...currentUser,
@@ -822,199 +1083,145 @@ document.addEventListener("DOMContentLoaded", () => {
             updateCurrentUserUI();
         });
 
-        /* =================================================
-           PRIVATE MESSAGE
-        ================================================= */
+        /* SOCIAL EVENTS */
+
+        socket.on("new_post", post => {
+            if (!post || !post.id) return;
+
+            const exists = socialPosts.some(
+                item => String(item.id) === String(post.id)
+            );
+
+            if (!exists) {
+                post.mine = normalize(post.username) ===
+                    normalize(currentUser?.username);
+
+                socialPosts.unshift(post);
+                renderSocialFeed();
+                renderOwnProfilePosts();
+            }
+        });
+
+        socket.on("post_deleted", data => {
+            if (!data?.id) return;
+
+            socialPosts = socialPosts.filter(
+                post => String(post.id) !== String(data.id)
+            );
+
+            renderSocialFeed();
+            renderOwnProfilePosts();
+        });
+
+        /* PRIVATE MESSAGE */
 
         socket.on("private_message", message => {
+            if (!message || !currentUser || !currentChatUser) return;
 
-            if (
-                !message ||
-                !currentUser ||
-                !currentChatUser
-            ) {
-                return;
-            }
-
-            const sender =
-                message.username ||
-                message.from ||
-                "";
-
+            const sender = message.username || message.from || "";
             const receiver = message.to || "";
 
             const senderIsCurrentChat =
-                normalize(sender) ===
-                normalize(currentChatUser.username);
+                normalize(sender) === normalize(currentChatUser.username);
 
             const messageIsMine =
-                normalize(sender) ===
-                normalize(currentUser.username);
+                normalize(sender) === normalize(currentUser.username);
 
             const receiverIsCurrentChat =
-                normalize(receiver) ===
-                normalize(currentChatUser.username);
+                normalize(receiver) === normalize(currentChatUser.username);
 
             const belongsToCurrentChat =
                 senderIsCurrentChat ||
-                (
-                    messageIsMine &&
-                    receiverIsCurrentChat
-                );
+                (messageIsMine && receiverIsCurrentChat);
 
-            if (!belongsToCurrentChat) {
-                return;
-            }
+            if (!belongsToCurrentChat) return;
 
             appendMessage(message);
             scrollMessages();
 
-            if (!messageIsMine) {
-                playMessageSound();
-            }
+            if (!messageIsMine) playMessageSound();
         });
 
-        /* =================================================
-           MESSAGE SAVED
-        ================================================= */
+        /* MESSAGE SAVED */
 
         socket.on("message_saved", data => {
-
-            if (
-                !data ||
-                !data.message ||
-                !currentUser ||
-                !currentChatUser
-            ) {
-                return;
-            }
+            if (!data?.message || !currentUser || !currentChatUser) return;
 
             const message = data.message;
-
-            const sender =
-                message.username ||
-                message.from ||
-                "";
-
-            const receiver =
-                message.to ||
-                data.to ||
-                "";
+            const sender = message.username || message.from || "";
+            const receiver = message.to || data.to || "";
 
             const mine =
-                normalize(sender) ===
-                normalize(currentUser.username);
+                normalize(sender) === normalize(currentUser.username);
 
             const incoming =
-                normalize(sender) ===
-                normalize(currentChatUser.username);
+                normalize(sender) === normalize(currentChatUser.username);
 
             const outgoingToCurrent =
-                mine &&
-                normalize(receiver) ===
-                normalize(currentChatUser.username);
+                mine && normalize(receiver) === normalize(currentChatUser.username);
 
-            if (!incoming && !outgoingToCurrent) {
-                return;
-            }
+            if (!incoming && !outgoingToCurrent) return;
 
             const id = String(message.id || "");
 
             if (id && messages) {
-
                 const existing = messages.querySelector(
                     `[data-message-id="${CSS.escape(id)}"]`
                 );
 
-                if (existing) {
-                    return;
-                }
+                if (existing) return;
             }
 
             appendMessage(message);
             scrollMessages();
         });
 
-        /* =================================================
-           HISTORY
-        ================================================= */
+        /* HISTORY */
 
         socket.on("message_history", data => {
-
-            if (!data) {
-                return;
-            }
+            if (!data) return;
 
             if (
                 !currentChatUser ||
-                normalize(data.username) !==
-                normalize(currentChatUser.username)
-            ) {
-                return;
-            }
+                normalize(data.username) !== normalize(currentChatUser.username)
+            ) return;
 
             renderHistory(
-                Array.isArray(data.messages)
-                    ? data.messages
-                    : []
+                Array.isArray(data.messages) ? data.messages : []
             );
         });
 
         socket.on("message_error", data => {
-
-            alert(
-                data?.error ||
-                "Không thể gửi tin nhắn."
-            );
+            alert(data?.error || "Không thể gửi tin nhắn.");
         });
 
-        /* =================================================
-           TYPING
-        ================================================= */
+        /* TYPING */
 
         socket.on("typing", data => {
-
-            if (
-                !data ||
-                !typingBox ||
-                !currentChatUser
-            ) {
-                return;
-            }
+            if (!data || !typingBox || !currentChatUser) return;
 
             if (
                 normalize(data.username) !==
                 normalize(currentChatUser.username)
-            ) {
-                return;
-            }
+            ) return;
 
-            typingBox.textContent =
-                data.stopped
-                    ? ""
-                    : `${data.username} đang nhập...`;
+            typingBox.textContent = data.stopped
+                ? ""
+                : `${data.username} đang nhập...`;
         });
 
-        /* =================================================
-           USER STATUS
-        ================================================= */
+        /* USER STATUS */
 
         socket.on("user_status", data => {
-
-            if (!data) {
-                return;
-            }
+            if (!data) return;
 
             updatePresence(data.username, data.online);
 
             if (
                 currentChatUser &&
-                normalize(currentChatUser.username) ===
-                normalize(data.username)
+                normalize(currentChatUser.username) === normalize(data.username)
             ) {
-
                 currentChatUser.online = !!data.online;
-
                 updateChatHeader();
                 updateProfile();
             }
@@ -1022,105 +1229,66 @@ document.addEventListener("DOMContentLoaded", () => {
             renderFriends();
         });
 
-        /* =================================================
-           FRIEND REQUEST
-        ================================================= */
+        /* FRIEND REQUEST */
 
         socket.on("friend_request", () => {
-
             loadFriendRequests();
             playMessageSound();
         });
 
         socket.on("friend_request_sent", data => {
+            setMessage(friendMessage, data?.message || "Đã gửi lời mời.");
 
-            setMessage(
-                friendMessage,
-                data?.message || "Đã gửi lời mời."
-            );
-
-            if (friendUsername) {
-                friendUsername.value = "";
-            }
+            if (friendUsername) friendUsername.value = "";
 
             loadFriendRequests();
         });
 
         socket.on("friend_request_error", data => {
-
-            setMessage(
-                friendMessage,
-                data?.error || "Không thể gửi lời mời."
-            );
+            setMessage(friendMessage, data?.error || "Không thể gửi lời mời.");
         });
 
         socket.on("friend_request_accepted", () => {
-
             loadFriends();
             loadFriendRequests();
-
-            setMessage(
-                friendMessage,
-                "Đã trở thành bạn bè."
-            );
+            setMessage(friendMessage, "Đã trở thành bạn bè.");
         });
 
         socket.on("friend_request_rejected", () => {
             loadFriendRequests();
         });
 
-        /* =================================================
-           USER AVATAR
-        ================================================= */
+        /* USER AVATAR */
 
         socket.on("user_avatar", data => {
+            if (!data) return;
 
-            if (!data) {
-                return;
-            }
-
-            updateUserAvatar(
-                data.username,
-                data.avatar
-            );
+            updateUserAvatar(data.username, data.avatar);
 
             if (
                 currentChatUser &&
-                normalize(currentChatUser.username) ===
-                normalize(data.username)
+                normalize(currentChatUser.username) === normalize(data.username)
             ) {
-
                 currentChatUser.avatar = data.avatar;
-
                 updateChatHeader();
                 updateProfile();
             }
 
             if (
                 currentUser &&
-                normalize(currentUser.username) ===
-                normalize(data.username)
+                normalize(currentUser.username) === normalize(data.username)
             ) {
-
                 currentUser.avatar = data.avatar;
-
                 updateCurrentUserUI();
             }
         });
 
-        /* =================================================
-           USERNAME CHANGED
-        ================================================= */
+        /* USERNAME CHANGED */
 
         socket.on("username_changed", data => {
+            if (!data || !data.username) return;
 
-            if (!data || !data.username) {
-                return;
-            }
-
-            const oldUsername =
-                data.oldUsername ||
-                currentUser.username;
+            const oldUsername = data.oldUsername || currentUser.username;
 
             currentUser.username = data.username;
 
@@ -1128,12 +1296,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (
                 currentChatUser &&
-                normalize(currentChatUser.username) ===
-                normalize(oldUsername)
+                normalize(currentChatUser.username) === normalize(oldUsername)
             ) {
-
                 currentChatUser.username = data.username;
-
                 updateChatHeader();
                 updateProfile();
             }
@@ -1141,48 +1306,26 @@ document.addEventListener("DOMContentLoaded", () => {
             loadFriends();
             loadFriendRequests();
 
-            setMessage(
-                usernameMessage,
-                "Đổi username thành công."
-            );
+            setMessage(usernameMessage, "Đổi username thành công.");
         });
 
         socket.on("username_change_error", data => {
-
-            setMessage(
-                usernameMessage,
-                data?.error || "Không thể đổi username."
-            );
+            setMessage(usernameMessage, data?.error || "Không thể đổi username.");
         });
 
-        /* =================================================
-           AVATAR UPDATED
-        ================================================= */
+        /* AVATAR UPDATED */
 
         socket.on("avatar_updated", data => {
+            if (!data) return;
 
-            if (!data) {
-                return;
-            }
-
-            if (data.avatar) {
-                currentUser.avatar = data.avatar;
-            }
+            if (data.avatar) currentUser.avatar = data.avatar;
 
             updateCurrentUserUI();
-
-            updateUserAvatar(
-                currentUser.username,
-                currentUser.avatar
-            );
+            updateUserAvatar(currentUser.username, currentUser.avatar);
         });
 
         socket.on("avatar_error", data => {
-
-            alert(
-                data?.error ||
-                "Không thể đổi avatar."
-            );
+            alert(data?.error || "Không thể đổi avatar.");
         });
     }
 
@@ -1191,75 +1334,48 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     async function loadFriends() {
-
-        if (!currentUser) {
-            return;
-        }
+        if (!currentUser) return;
 
         try {
-
             const data = await requestJSON(
-                `/api/friends/${encodeURIComponent(
-                    currentUser.username
-                )}`
+                `/api/friends/${encodeURIComponent(currentUser.username)}`
             );
 
-            friends = Array.isArray(data.friends)
-                ? data.friends
-                : [];
-
+            friends = Array.isArray(data.friends) ? data.friends : [];
             renderFriends();
 
         } catch (error) {
-
             console.error("[FRIENDS]", error);
         }
     }
 
     function renderFriends() {
-
-        if (!friendsList) {
-            return;
-        }
+        if (!friendsList) return;
 
         friendsList.innerHTML = "";
 
         const search = normalize(friendSearch?.value);
 
         const filtered = friends.filter(user => {
-
-            if (!search) {
-                return true;
-            }
-
+            if (!search) return true;
             return normalize(user.username).includes(search);
         });
 
         if (!filtered.length) {
-
             friendsList.innerHTML = `
                 <div class="empty-friends">
-                    ${
-                        friends.length
-                            ? "Không tìm thấy bạn."
-                            : "Chưa có bạn bè."
-                    }
+                    ${friends.length ? "Không tìm thấy bạn." : "Chưa có bạn bè."}
                 </div>
             `;
-
             return;
         }
 
         filtered.forEach(user => {
-
-            friendsList.appendChild(
-                createFriendElement(user)
-            );
+            friendsList.appendChild(createFriendElement(user));
         });
     }
 
     function createFriendElement(user) {
-
         const button = document.createElement("button");
 
         button.type = "button";
@@ -1268,37 +1384,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
         button.innerHTML = `
             <span class="dm-avatar">
-
-                ${renderAvatar(
-                    user.avatar,
-                    user.username
-                )}
-
-                <i class="presence ${
-                    user.online ? "online" : ""
-                }"></i>
-
+                ${renderAvatar(user.avatar, user.username)}
+                <i class="presence ${user.online ? "online" : ""}"></i>
             </span>
 
             <span class="dm-user-info">
-
-                <strong>
-                    ${escapeHTML(user.username)}
-                </strong>
-
-                <small>
-                    ${
-                        user.online
-                            ? "Đang hoạt động"
-                            : "Offline"
-                    }
-                </small>
-
+                <strong>${escapeHTML(user.username)}</strong>
+                <small>${user.online ? "Đang hoạt động" : "Offline"}</small>
             </span>
         `;
 
         button.addEventListener("click", () => {
-
             openChat(user);
             setMobileMenu(false);
         });
@@ -1311,17 +1407,11 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     async function loadFriendRequests() {
-
-        if (!currentUser) {
-            return;
-        }
+        if (!currentUser) return;
 
         try {
-
             const data = await requestJSON(
-                `/api/friend-requests/${encodeURIComponent(
-                    currentUser.username
-                )}`
+                `/api/friend-requests/${encodeURIComponent(currentUser.username)}`
             );
 
             friendRequestData = Array.isArray(data.incoming)
@@ -1331,91 +1421,53 @@ document.addEventListener("DOMContentLoaded", () => {
             renderFriendRequests();
 
         } catch (error) {
-
             console.error("[REQUESTS]", error);
         }
     }
 
     function renderFriendRequests() {
-
-        if (!friendRequests) {
-            return;
-        }
+        if (!friendRequests) return;
 
         friendRequests.innerHTML = "";
 
         friendRequestData.forEach(request => {
-
             const item = document.createElement("div");
-
             item.className = "friend-request";
 
-            const from =
-                request.fromUsername ||
-                request.from ||
-                "User";
+            const from = request.fromUsername || request.from || "User";
 
             item.innerHTML = `
                 <div class="friend-request-info">
-
-                    <strong>
-                        ${escapeHTML(from)}
-                    </strong>
-
-                    <small>
-                        Muốn kết bạn
-                    </small>
-
+                    <strong>${escapeHTML(from)}</strong>
+                    <small>Muốn kết bạn</small>
                 </div>
 
                 <div class="friend-request-actions">
-
-                    <button
-                        type="button"
-                        class="accept-request"
-                    >✓</button>
-
-                    <button
-                        type="button"
-                        class="reject-request"
-                    >×</button>
-
+                    <button type="button" class="accept-request">✓</button>
+                    <button type="button" class="reject-request">×</button>
                 </div>
             `;
 
-            item.querySelector(".accept-request")?.addEventListener(
-                "click",
-                () => {
+            item.querySelector(".accept-request")?.addEventListener("click", () => {
+                if (!socket?.connected) return;
 
-                    if (!socket?.connected) {
-                        return;
-                    }
+                socket.emit("accept_friend_request", {
+                    id: request.id
+                });
 
-                    socket.emit("accept_friend_request", {
-                        id: request.id
-                    });
+                item.remove();
+                setTimeout(loadFriends, 300);
+            });
 
-                    item.remove();
+            item.querySelector(".reject-request")?.addEventListener("click", () => {
+                if (!socket?.connected) return;
 
-                    setTimeout(loadFriends, 300);
-                }
-            );
+                socket.emit("reject_friend_request", {
+                    id: request.id
+                });
 
-            item.querySelector(".reject-request")?.addEventListener(
-                "click",
-                () => {
-
-                    if (!socket?.connected) {
-                        return;
-                    }
-
-                    socket.emit("reject_friend_request", {
-                        id: request.id
-                    });
-
-                    item.remove();
-                }
-            );
+                item.remove();
+            });
 
             friendRequests.appendChild(item);
         });
@@ -1426,25 +1478,16 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function openChat(user) {
-
-        if (!user?.username) {
-            return;
-        }
+        if (!user?.username) return;
 
         if (
             normalize(user.username) ===
             normalize(currentUser?.username)
-        ) {
-            return;
-        }
+        ) return;
 
         currentChatUser = {
             username: String(user.username),
-
-            avatar:
-                user.avatar ||
-                getInitial(user.username),
-
+            avatar: user.avatar || getInitial(user.username),
             online: !!user.online
         };
 
@@ -1452,41 +1495,28 @@ document.addEventListener("DOMContentLoaded", () => {
         updateProfile();
 
         if (messageInput) {
-
             messageInput.disabled = false;
-
-            messageInput.placeholder =
-                `Nhắn tin cho ${user.username}...`;
+            messageInput.placeholder = `Nhắn tin cho ${user.username}...`;
         }
 
-        if (sendButton) {
-            sendButton.disabled = true;
-        }
+        if (sendButton) sendButton.disabled = true;
 
         clearMessages();
 
-        if (welcome) {
-            welcome.style.display = "none";
-        }
+        if (welcome) welcome.style.display = "";
 
         openMobileChat();
-
         requestHistory();
 
         document.querySelectorAll(".dm-user").forEach(element => {
-
             element.classList.toggle(
                 "active",
-                normalize(element.dataset.user) ===
-                normalize(user.username)
+                normalize(element.dataset.user) === normalize(user.username)
             );
         });
 
         if (!isMobile() && messageInput) {
-
-            setTimeout(() => {
-                messageInput.focus();
-            }, 100);
+            setTimeout(() => messageInput.focus(), 100);
         }
     }
 
@@ -1495,31 +1525,20 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function updateChatHeader() {
-
-        if (!currentChatUser) {
-            return;
-        }
+        if (!currentChatUser) return;
 
         const username = currentChatUser.username;
         const avatar = avatarValue(currentChatUser);
 
-        if (channelName) {
-            channelName.textContent = username;
-        }
+        if (channelName) channelName.textContent = username;
 
         if (channelTopic) {
-
-            channelTopic.textContent =
-                currentChatUser.online
-                    ? "Đang hoạt động"
-                    : "Offline";
+            channelTopic.textContent = currentChatUser.online
+                ? "Đang hoạt động"
+                : "Offline";
         }
 
-        setAvatarElement(
-            chatUserAvatar,
-            avatar,
-            username
-        );
+        setAvatarElement(chatUserAvatar, avatar, username);
     }
 
     /* =====================================================
@@ -1527,31 +1546,20 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function updateProfile() {
-
-        if (!currentChatUser) {
-            return;
-        }
+        if (!currentChatUser) return;
 
         const username = currentChatUser.username;
         const avatar = avatarValue(currentChatUser);
 
-        if (privateUsername) {
-            privateUsername.textContent = username;
-        }
+        if (privateUsername) privateUsername.textContent = username;
 
         if (privateStatus) {
-
-            privateStatus.textContent =
-                currentChatUser.online
-                    ? "Online"
-                    : "Offline";
+            privateStatus.textContent = currentChatUser.online
+                ? "Online"
+                : "Offline";
         }
 
-        setAvatarElement(
-            privateAvatar,
-            avatar,
-            username
-        );
+        setAvatarElement(privateAvatar, avatar, username);
     }
 
     /* =====================================================
@@ -1559,73 +1567,48 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     async function requestHistory() {
-
-        if (!currentUser || !currentChatUser) {
-            return;
-        }
+        if (!currentUser || !currentChatUser) return;
 
         if (socket?.connected) {
-
             socket.emit("get_messages", {
                 user: currentUser.username,
                 with: currentChatUser.username
             });
-
             return;
         }
 
         try {
-
             const data = await requestJSON(
-                `/api/messages?user=${encodeURIComponent(
-                    currentUser.username
-                )}&with=${encodeURIComponent(
-                    currentChatUser.username
-                )}`
+                `/api/messages?user=${encodeURIComponent(currentUser.username)}&with=${encodeURIComponent(currentChatUser.username)}`
             );
 
             renderHistory(
-                Array.isArray(data.messages)
-                    ? data.messages
-                    : []
+                Array.isArray(data.messages) ? data.messages : []
             );
 
         } catch (error) {
-
             console.error("[HISTORY]", error);
         }
     }
 
     function clearMessages() {
-
-        if (messages) {
-            messages.innerHTML = "";
-        }
+        if (messages) messages.innerHTML = "";
     }
 
     function renderHistory(history) {
-
         clearMessages();
 
         if (!history.length) {
-
             if (welcome) {
-
                 messages.appendChild(welcome);
                 welcome.style.display = "";
             }
-
             return;
         }
 
-        if (welcome) {
-            welcome.style.display = "none";
-        }
+        if (welcome) welcome.style.display = "none";
 
-        history.forEach(message => {
-            appendMessage(message);
-        });
-
+        history.forEach(message => appendMessage(message));
         scrollMessages();
     }
 
@@ -1634,10 +1617,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function appendMessage(message, mineOverride = null) {
-
-        if (!messages || !message) {
-            return;
-        }
+        if (!messages || !message) return;
 
         const id = message.id || createClientID();
         const safeId = String(id);
@@ -1646,36 +1626,20 @@ document.addEventListener("DOMContentLoaded", () => {
             `[data-message-id="${CSS.escape(safeId)}"]`
         );
 
-        if (existing) {
-            return;
-        }
+        if (existing) return;
 
-        const username =
-            message.username ||
-            message.from ||
-            "User";
+        const username = message.username || message.from || "User";
 
-        const mine =
-            mineOverride !== null
-                ? mineOverride
-                : isCurrentUser(username);
+        const mine = mineOverride !== null
+            ? mineOverride
+            : isCurrentUser(username);
 
         let avatar = message.avatar || "";
 
         if (!avatar) {
-
-            if (isCurrentUser(username)) {
-
-                avatar =
-                    currentUser?.avatar ||
-                    getInitial(username);
-
-            } else {
-
-                avatar =
-                    currentChatUser?.avatar ||
-                    getInitial(username);
-            }
+            avatar = isCurrentUser(username)
+                ? currentUser?.avatar || getInitial(username)
+                : currentChatUser?.avatar || getInitial(username);
         }
 
         const text = String(message.text || "");
@@ -1683,53 +1647,32 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const row = document.createElement("div");
 
-        row.className = `message-row ${
-            mine ? "mine" : "theirs"
-        }`;
-
+        row.className = `message-row ${mine ? "mine" : "theirs"}`;
         row.dataset.messageId = safeId;
         row.dataset.username = username;
 
         let imageHTML = "";
 
         if (message.image) {
-
             imageHTML = `
                 <div class="message-image-wrap">
-
                     <img
                         class="message-image"
                         src="${escapeHTML(message.image)}"
                         alt="Ảnh"
                         loading="lazy"
                     >
-
                 </div>
             `;
         }
 
         let replyHTML = "";
 
-        if (
-            message.reply &&
-            typeof message.reply === "object"
-        ) {
-
+        if (message.reply && typeof message.reply === "object") {
             replyHTML = `
                 <div class="message-reply">
-
-                    <strong>
-                        ${escapeHTML(
-                            message.reply.username || "User"
-                        )}
-                    </strong>
-
-                    <span>
-                        ${escapeHTML(
-                            message.reply.text || "Ảnh"
-                        )}
-                    </span>
-
+                    <strong>${escapeHTML(message.reply.username || "User")}</strong>
+                    <span>${escapeHTML(message.reply.text || "Ảnh")}</span>
                 </div>
             `;
         }
@@ -1737,48 +1680,31 @@ document.addEventListener("DOMContentLoaded", () => {
         let bubbleHTML = "";
 
         if (text) {
-
             bubbleHTML = `
                 <div class="message-bubble">
-
-                    <span class="message-text">
-                        ${escapeHTML(text)}
-                    </span>
-
+                    <span class="message-text">${escapeHTML(text)}</span>
                 </div>
             `;
         }
 
         const avatarHTML = `
-            <div
-                class="message-avatar"
-                data-avatar-user="${escapeHTML(username)}"
-            >
+            <div class="message-avatar" data-avatar-user="${escapeHTML(username)}">
                 ${renderAvatar(avatar, username)}
             </div>
         `;
 
         const contentHTML = `
             <div class="message-content">
-
                 ${replyHTML}
-
                 ${bubbleHTML}
-
                 ${imageHTML}
-
-                <div class="message-time">
-                    ${escapeHTML(time)}
-                </div>
-
+                <div class="message-time">${escapeHTML(time)}</div>
             </div>
         `;
 
-        if (mine) {
-            row.innerHTML = contentHTML + avatarHTML;
-        } else {
-            row.innerHTML = avatarHTML + contentHTML;
-        }
+        row.innerHTML = mine
+            ? contentHTML + avatarHTML
+            : avatarHTML + contentHTML;
 
         row.addEventListener("dblclick", () => {
             setReply(message);
@@ -1787,52 +1713,8 @@ document.addEventListener("DOMContentLoaded", () => {
         messages.appendChild(row);
     }
 
-    /* =====================================================
-       TIME
-    ===================================================== */
-
-    function formatTime(timestamp) {
-
-        if (
-            timestamp === undefined ||
-            timestamp === null
-        ) {
-            return "";
-        }
-
-        let value = Number(timestamp);
-
-        if (
-            Number.isFinite(value) &&
-            value < 100000000000
-        ) {
-            value *= 1000;
-        }
-
-        if (!Number.isFinite(value)) {
-            return "";
-        }
-
-        try {
-
-            return new Date(value).toLocaleTimeString(
-                "vi-VN",
-                {
-                    hour: "2-digit",
-                    minute: "2-digit"
-                }
-            );
-
-        } catch {
-            return "";
-        }
-    }
-
     function scrollMessages() {
-
-        if (!messages) {
-            return;
-        }
+        if (!messages) return;
 
         requestAnimationFrame(() => {
             messages.scrollTop = messages.scrollHeight;
@@ -1844,43 +1726,28 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function sendMessage() {
-
         if (!socket?.connected) {
-
             alert("Chưa kết nối máy chủ.");
             return;
         }
 
-        if (!currentUser || !currentChatUser) {
-            return;
-        }
+        if (!currentUser || !currentChatUser) return;
 
-        const text =
-            messageInput?.value?.trim() || "";
+        const text = messageInput?.value?.trim() || "";
 
-        if (!text) {
-            return;
-        }
+        if (!text) return;
 
         const message = {
-
             id: createClientID(),
-
             to: currentChatUser.username,
-
             text,
-
             image: "",
-
             time: Date.now(),
 
             reply: replyingTo
                 ? {
                     username: replyingTo.username || "",
-
-                    text: String(
-                        replyingTo.text || ""
-                    ).slice(0, 1000)
+                    text: String(replyingTo.text || "").slice(0, 1000)
                 }
                 : null
         };
@@ -1889,9 +1756,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         messageInput.value = "";
 
-        if (sendButton) {
-            sendButton.disabled = true;
-        }
+        if (sendButton) sendButton.disabled = true;
 
         cancelReplyAction();
         stopTyping();
@@ -1902,29 +1767,21 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function sendImageFile(file) {
+        if (!file) return;
 
-        if (!file) {
-            return;
-        }
-
-        if (!currentUser || !currentChatUser) {
-            return;
-        }
+        if (!currentUser || !currentChatUser) return;
 
         if (!socket?.connected) {
-
             alert("Chưa kết nối máy chủ.");
             return;
         }
 
         if (!file.type.startsWith("image/")) {
-
             alert("Vui lòng chọn file ảnh.");
             return;
         }
 
         if (file.size > 7 * 1024 * 1024) {
-
             alert("Ảnh quá lớn. Tối đa 7MB.");
             return;
         }
@@ -1932,28 +1789,19 @@ document.addEventListener("DOMContentLoaded", () => {
         const reader = new FileReader();
 
         reader.onload = () => {
-
             const image = String(reader.result || "");
 
             socket.emit("private_message", {
-
                 id: createClientID(),
-
                 to: currentChatUser.username,
-
                 text: "",
-
                 image,
-
                 time: Date.now(),
 
                 reply: replyingTo
                     ? {
                         username: replyingTo.username || "",
-
-                        text: String(
-                            replyingTo.text || ""
-                        ).slice(0, 1000)
+                        text: String(replyingTo.text || "").slice(0, 1000)
                     }
                     : null
             });
@@ -1973,10 +1821,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function startTyping() {
-
-        if (!socket?.connected || !currentChatUser) {
-            return;
-        }
+        if (!socket?.connected || !currentChatUser) return;
 
         socket.emit("typing", {
             to: currentChatUser.username,
@@ -1984,19 +1829,13 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         clearTimeout(typingTimer);
-
-        typingTimer = setTimeout(
-            stopTyping,
-            1200
-        );
+        typingTimer = setTimeout(stopTyping, 1200);
     }
 
     function stopTyping() {
-
         clearTimeout(typingTimer);
 
         if (socket?.connected && currentChatUser) {
-
             socket.emit("typing", {
                 to: currentChatUser.username,
                 stopped: true
@@ -2009,37 +1848,28 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function setReply(message) {
-
         replyingTo = message;
 
         replyBar?.classList.remove("hidden");
 
         if (replyUsername) {
-            replyUsername.textContent =
-                message.username || "User";
+            replyUsername.textContent = message.username || "User";
         }
 
         if (replyPreview) {
-            replyPreview.textContent =
-                message.text || "Ảnh";
+            replyPreview.textContent = message.text || "Ảnh";
         }
 
         messageInput?.focus();
     }
 
     function cancelReplyAction() {
-
         replyingTo = null;
 
         replyBar?.classList.add("hidden");
 
-        if (replyUsername) {
-            replyUsername.textContent = "User";
-        }
-
-        if (replyPreview) {
-            replyPreview.textContent = "Tin nhắn...";
-        }
+        if (replyUsername) replyUsername.textContent = "User";
+        if (replyPreview) replyPreview.textContent = "Tin nhắn...";
     }
 
     /* =====================================================
@@ -2047,65 +1877,33 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function updateUserAvatar(username, avatar) {
-
-        if (!username) {
-            return;
-        }
+        if (!username) return;
 
         document.querySelectorAll(".dm-user").forEach(element => {
-
-            if (
-                normalize(element.dataset.user) !==
-                normalize(username)
-            ) {
-                return;
-            }
+            if (normalize(element.dataset.user) !== normalize(username)) return;
 
             const target = element.querySelector(".dm-avatar");
+            if (!target) return;
 
-            if (!target) {
-                return;
-            }
-
-            target.innerHTML = renderAvatar(
-                avatar,
-                username
-            );
+            target.innerHTML = renderAvatar(avatar, username);
 
             const presence = document.createElement("i");
-
             presence.className = "presence";
 
-            const oldPresence =
-                element.querySelector(".presence.online");
+            const oldPresence = element.querySelector(".presence.online");
 
-            if (oldPresence) {
-                presence.classList.add("online");
-            }
+            if (oldPresence) presence.classList.add("online");
 
             target.appendChild(presence);
         });
 
         document.querySelectorAll(".message-row").forEach(row => {
+            if (normalize(row.dataset.username) !== normalize(username)) return;
 
-            if (
-                normalize(row.dataset.username) !==
-                normalize(username)
-            ) {
-                return;
-            }
+            const avatarElement = row.querySelector(".message-avatar");
+            if (!avatarElement) return;
 
-            const avatarElement =
-                row.querySelector(".message-avatar");
-
-            if (!avatarElement) {
-                return;
-            }
-
-            avatarElement.innerHTML = renderAvatar(
-                avatar,
-                username
-            );
+            avatarElement.innerHTML = renderAvatar(avatar, username);
         });
     }
 
@@ -2114,33 +1912,17 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     function updatePresence(username, online) {
-
         document.querySelectorAll(".dm-user").forEach(item => {
+            if (normalize(item.dataset.user) !== normalize(username)) return;
 
-            if (
-                normalize(item.dataset.user) !==
-                normalize(username)
-            ) {
-                return;
-            }
+            const presence = item.querySelector(".presence");
 
-            const presence =
-                item.querySelector(".presence");
+            presence?.classList.toggle("online", !!online);
 
-            presence?.classList.toggle(
-                "online",
-                !!online
-            );
-
-            const small =
-                item.querySelector(".dm-user-info small");
+            const small = item.querySelector(".dm-user-info small");
 
             if (small) {
-
-                small.textContent =
-                    online
-                        ? "Đang hoạt động"
-                        : "Offline";
+                small.textContent = online ? "Đang hoạt động" : "Offline";
             }
         });
     }
@@ -2150,78 +1932,48 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     openAddFriend?.addEventListener("click", () => {
-
         addFriendModal?.classList.remove("hidden");
-
         setMobileMenu(false);
-
         friendUsername?.focus();
     });
 
     closeAddFriend?.addEventListener("click", () => {
-
         addFriendModal?.classList.add("hidden");
-
         setMessage(friendMessage, "");
     });
 
     addFriendModal?.addEventListener("click", event => {
-
         if (event.target === addFriendModal) {
             addFriendModal.classList.add("hidden");
         }
     });
 
     function sendFriend() {
-
         if (!socket?.connected) {
-
-            setMessage(
-                friendMessage,
-                "Chưa kết nối máy chủ."
-            );
-
+            setMessage(friendMessage, "Chưa kết nối máy chủ.");
             return;
         }
 
-        const username =
-            friendUsername?.value?.trim() || "";
+        const username = friendUsername?.value?.trim() || "";
 
         if (!username) {
-
             setMessage(friendMessage, "Nhập username.");
             return;
         }
 
-        if (
-            normalize(username) ===
-            normalize(currentUser?.username)
-        ) {
-
-            setMessage(
-                friendMessage,
-                "Không thể kết bạn với chính mình."
-            );
-
+        if (normalize(username) === normalize(currentUser?.username)) {
+            setMessage(friendMessage, "Không thể kết bạn với chính mình.");
             return;
         }
 
-        socket.emit("friend_request", {
-            username
-        });
+        socket.emit("friend_request", { username });
     }
 
-    sendFriendRequest?.addEventListener(
-        "click",
-        sendFriend
-    );
+    sendFriendRequest?.addEventListener("click", sendFriend);
 
     friendUsername?.addEventListener("keydown", event => {
-
         if (event.key === "Enter") {
-
             event.preventDefault();
-
             sendFriend();
         }
     });
@@ -2230,82 +1982,55 @@ document.addEventListener("DOMContentLoaded", () => {
        SEARCH
     ===================================================== */
 
-    friendSearch?.addEventListener(
-        "input",
-        renderFriends
-    );
+    friendSearch?.addEventListener("input", renderFriends);
 
     /* =====================================================
        MESSAGE INPUT
     ===================================================== */
 
     messageInput?.addEventListener("focus", () => {
-
         updateMobileViewport();
 
         if (isMobile()) {
-
             setTimeout(() => {
-
                 try {
-
-                    messageInput.scrollIntoView({
-                        block: "nearest"
-                    });
-
+                    messageInput.scrollIntoView({ block: "nearest" });
                 } catch {}
 
                 scrollMessages();
-
             }, 150);
         }
     });
 
     messageInput?.addEventListener("input", () => {
-
         const hasText = !!messageInput.value.trim();
 
         if (sendButton) {
-
             sendButton.disabled =
                 !hasText ||
                 !currentChatUser ||
                 !socket?.connected;
         }
 
-        if (hasText) {
-            startTyping();
-        } else {
-            stopTyping();
-        }
+        if (hasText) startTyping();
+        else stopTyping();
     });
 
     messageInput?.addEventListener("keydown", event => {
-
-        if (
-            event.key === "Enter" &&
-            !event.shiftKey
-        ) {
-
+        if (event.key === "Enter" && !event.shiftKey) {
             event.preventDefault();
-
             sendMessage();
         }
     });
 
-    sendButton?.addEventListener(
-        "click",
-        sendMessage
-    );
+    sendButton?.addEventListener("click", sendMessage);
 
     /* =====================================================
        IMAGE INPUT
     ===================================================== */
 
     imageButton?.addEventListener("click", () => {
-
         if (!currentChatUser) {
-
             alert("Hãy chọn một người trước.");
             return;
         }
@@ -2314,68 +2039,46 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     imageInput?.addEventListener("change", () => {
-
         const file = imageInput.files?.[0];
 
-        if (file) {
-            sendImageFile(file);
-        }
+        if (file) sendImageFile(file);
 
         imageInput.value = "";
     });
 
-    cancelReply?.addEventListener(
-        "click",
-        cancelReplyAction
-    );
+    cancelReply?.addEventListener("click", cancelReplyAction);
 
     /* =====================================================
        SETTINGS
     ===================================================== */
 
     settingsButton?.addEventListener("click", () => {
-
         settingsModal?.classList.remove("hidden");
-
         setMobileMenu(false);
     });
 
     closeSettings?.addEventListener("click", () => {
-
         settingsModal?.classList.add("hidden");
     });
 
     settingsModal?.addEventListener("click", event => {
-
         if (event.target === settingsModal) {
             settingsModal.classList.add("hidden");
         }
     });
 
-    /* =====================================================
-       SETTINGS TABS
-    ===================================================== */
+    /* SETTINGS TABS */
 
     document.querySelectorAll(".settings-tab").forEach(button => {
-
         button.addEventListener("click", () => {
-
             const page = button.dataset.page;
 
             document.querySelectorAll(".settings-tab").forEach(item => {
-
-                item.classList.toggle(
-                    "active",
-                    item === button
-                );
+                item.classList.toggle("active", item === button);
             });
 
             document.querySelectorAll(".settings-page").forEach(item => {
-
-                item.classList.toggle(
-                    "hidden",
-                    item.id !== `page-${page}`
-                );
+                item.classList.toggle("hidden", item.id !== `page-${page}`);
             });
         });
     });
@@ -2385,32 +2088,42 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     changeUsernameButton?.addEventListener("click", () => {
+        const value = newUsername?.value?.trim() || "";
 
-        if (!socket?.connected) {
-
+        if (value.length < 3 || value.length > 20) {
             setMessage(
                 usernameMessage,
-                "Chưa kết nối máy chủ."
+                "Username phải từ 3 đến 20 ký tự."
             );
-
             return;
         }
 
-        const value =
-            newUsername?.value?.trim() || "";
+        requestJSON("/api/change-username", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                username: value
+            })
+        }).then(data => {
+            if (data.user) {
+                currentUser = {
+                    ...currentUser,
+                    ...data.user
+                };
 
-        if (value.length < 2 || value.length > 30) {
+                updateCurrentUserUI();
+                loadSocialFeed();
+            }
 
             setMessage(
                 usernameMessage,
-                "Username phải từ 2 đến 30 ký tự."
+                data.message || "Đổi username thành công."
             );
 
-            return;
-        }
-
-        socket.emit("change_username", {
-            username: value
+        }).catch(error => {
+            setMessage(usernameMessage, error.message);
         });
     });
 
@@ -2419,14 +2132,9 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     document.querySelectorAll(".collection-avatar").forEach(button => {
-
         button.addEventListener("click", () => {
-
             const avatar = button.dataset.avatar;
-
-            if (avatar) {
-                updateAvatar(avatar);
-            }
+            if (avatar) updateAvatar(avatar);
         });
     });
 
@@ -2435,41 +2143,29 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     avatarUpload?.addEventListener("change", () => {
-
         const file = avatarUpload.files?.[0];
 
-        if (!file) {
-            return;
-        }
+        if (!file) return;
 
         if (!file.type.startsWith("image/")) {
-
             alert("Vui lòng chọn file ảnh.");
-
             avatarUpload.value = "";
-
             return;
         }
 
         if (file.size > 7 * 1024 * 1024) {
-
             alert("Avatar tối đa 7MB.");
-
             avatarUpload.value = "";
-
             return;
         }
 
         const reader = new FileReader();
 
         reader.onload = () => {
-
             const avatar = String(reader.result || "");
 
             currentUser.avatar = avatar;
-
             updateCurrentUserUI();
-
             updateAvatar(avatar);
         };
 
@@ -2478,21 +2174,16 @@ document.addEventListener("DOMContentLoaded", () => {
         };
 
         reader.readAsDataURL(file);
-
         avatarUpload.value = "";
     });
 
     function updateAvatar(avatar) {
-
         if (!socket?.connected) {
-
             alert("Chưa kết nối máy chủ.");
             return;
         }
 
-        socket.emit("update_avatar", {
-            avatar
-        });
+        socket.emit("update_avatar", { avatar });
     }
 
     /* =====================================================
@@ -2500,13 +2191,9 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     darkToggle?.addEventListener("change", () => {
-
         const dark = darkToggle.checked;
 
-        document.body.classList.toggle(
-            "light-mode",
-            !dark
-        );
+        document.body.classList.toggle("light-mode", !dark);
 
         localStorage.setItem(
             "m4_dark_mode",
@@ -2514,15 +2201,8 @@ document.addEventListener("DOMContentLoaded", () => {
         );
     });
 
-    if (
-        localStorage.getItem("m4_dark_mode") ===
-        "light"
-    ) {
-
-        if (darkToggle) {
-            darkToggle.checked = false;
-        }
-
+    if (localStorage.getItem("m4_dark_mode") === "light") {
+        if (darkToggle) darkToggle.checked = false;
         document.body.classList.add("light-mode");
     }
 
@@ -2531,46 +2211,32 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     soundButton?.addEventListener("click", () => {
-
         soundEnabled = !soundEnabled;
 
-        soundButton.textContent =
-            soundEnabled ? "🔊" : "🔇";
+        soundButton.textContent = soundEnabled ? "🔊" : "🔇";
 
-        if (soundToggle) {
-            soundToggle.checked = soundEnabled;
-        }
+        if (soundToggle) soundToggle.checked = soundEnabled;
     });
 
     soundToggle?.addEventListener("change", () => {
-
         soundEnabled = soundToggle.checked;
 
         if (soundButton) {
-
-            soundButton.textContent =
-                soundEnabled ? "🔊" : "🔇";
+            soundButton.textContent = soundEnabled ? "🔊" : "🔇";
         }
     });
 
     function playMessageSound() {
-
-        if (!soundEnabled) {
-            return;
-        }
+        if (!soundEnabled) return;
 
         try {
-
             const AudioContext =
                 window.AudioContext ||
                 window.webkitAudioContext;
 
-            if (!AudioContext) {
-                return;
-            }
+            if (!AudioContext) return;
 
             const context = new AudioContext();
-
             const oscillator = context.createOscillator();
             const gain = context.createGain();
 
@@ -2581,17 +2247,12 @@ document.addEventListener("DOMContentLoaded", () => {
             gain.connect(context.destination);
 
             oscillator.start();
-
-            oscillator.stop(
-                context.currentTime + 0.08
-            );
+            oscillator.stop(context.currentTime + 0.08);
 
             setTimeout(() => {
-
                 try {
                     context.close();
                 } catch {}
-
             }, 200);
 
         } catch {}
@@ -2602,9 +2263,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     logoutButton?.addEventListener("click", async () => {
-
         try {
-
             socket?.emit("logout");
 
             await fetch("/api/logout", {
@@ -2613,16 +2272,9 @@ document.addEventListener("DOMContentLoaded", () => {
             });
 
         } catch (error) {
-
             console.error("[LOGOUT]", error);
 
         } finally {
-
-            /*
-               Thông báo cho M4 Social rằng tài khoản
-               hiện tại đã đăng xuất.
-            */
-
             clearM4SocialAccount();
 
             currentUser = null;
@@ -2640,32 +2292,21 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     if (defaultFriends) {
-
         defaultFriends.querySelectorAll(".dm-user").forEach(button => {
-
             button.addEventListener("click", async () => {
-
                 const username = button.dataset.user;
 
-                if (!username) {
-                    return;
-                }
+                if (!username) return;
 
                 try {
-
                     const data = await requestJSON(
                         `/api/user/${encodeURIComponent(username)}`
                     );
 
-                    if (data?.user) {
-                        openChat(data.user);
-                    }
+                    if (data?.user) openChat(data.user);
 
                 } catch {
-
-                    alert(
-                        `Không tìm thấy tài khoản "${username}".`
-                    );
+                    alert(`Không tìm thấy tài khoản "${username}".`);
                 }
             });
         });
@@ -2676,17 +2317,13 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     document.addEventListener("keydown", event => {
-
         if (event.key === "Escape") {
-
             addFriendModal?.classList.add("hidden");
             settingsModal?.classList.add("hidden");
 
             cancelReplyAction();
 
-            if (isMobile()) {
-                setMobileMenu(false);
-            }
+            if (isMobile()) setMobileMenu(false);
         }
     });
 
@@ -2695,23 +2332,18 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     window.addEventListener("popstate", () => {
-
         if (isMobile() && mobileChatOpen) {
             closeMobileChat();
         }
     });
 
     window.addEventListener("beforeunload", () => {
-
         try {
-
             if (socket?.connected && currentUser) {
-
                 socket.emit("user_offline", {
                     username: currentUser.username
                 });
             }
-
         } catch {}
     });
 
@@ -2720,10 +2352,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     async function startApp() {
-
-        if (initialized) {
-            return;
-        }
+        if (initialized) return;
 
         initialized = true;
 
@@ -2731,20 +2360,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const loggedIn = await loadCurrentUser();
 
-        if (!loggedIn) {
-            return;
-        }
+        if (!loggedIn) return;
 
         updateCurrentUserUI();
 
         connectSocket();
 
         await loadFriends();
-
         await loadFriendRequests();
+        await loadSocialFeed();
 
         if (!isMobile()) {
-
             removeClass(bodyElement(), "mobile-chat-open");
             removeClass(bodyElement(), "sidebar-open");
         }
