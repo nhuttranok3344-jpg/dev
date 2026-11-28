@@ -2439,3 +2439,25 @@
         transition-duration: .01ms !important;
     }
 }
+/* AVATAR LUÔN HIỂN THỊ HÌNH TRÒN */
+#socialApp .social-avatar,
+#socialApp .social-sidebar-avatar,
+#socialApp .social-profile-avatar,
+#socialApp .composer-avatar,
+#socialApp .avatar,
+#socialApp .avatar-image {
+    border-radius: 50% !important;
+    overflow: hidden;
+}
+
+#socialApp img.avatar-image,
+#socialApp .social-avatar img,
+#socialApp .social-sidebar-avatar img,
+#socialApp .social-profile-avatar img,
+#socialApp .composer-avatar img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50% !important;
+    object-fit: cover;
+    display: block;
+}
