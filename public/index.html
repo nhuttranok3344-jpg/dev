@@ -8,11 +8,196 @@
     <title>M4 Chat</title>
 
     <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/social.css">
 </head>
 
 <body>
 
-<div class="app">
+
+    <div class="social-shell" id="socialApp">
+        <header class="social-topbar">
+            <a class="social-brand" href="#" aria-label="M4 Social">
+                <span class="brand-mark">M4</span>
+                <span>M4 <b>Social</b></span>
+            </a>
+
+            <label class="global-search">
+                <span aria-hidden="true">⌕</span>
+                <input id="socialSearch" type="search" placeholder="Tìm người, bài viết, nhóm..." autocomplete="off">
+            </label>
+
+            <div class="topbar-actions">
+                <button class="top-icon" id="openChatFromSocial" type="button" title="Tin nhắn">✉</button>
+                <button class="top-icon" id="socialNotificationsButton" type="button" title="Thông báo">♧</button>
+                <button class="top-avatar" id="socialMyAvatar" type="button" title="Trang cá nhân">M</button>
+            </div>
+        </header>
+
+        <div class="social-layout">
+            <aside class="social-left">
+                <div class="social-user-mini">
+                    <div class="social-avatar" id="leftMyAvatar">M</div>
+                    <div class="mini-user-copy">
+                        <strong id="leftMyUsername">Tài khoản của bạn</strong>
+                        <span>Không gian cá nhân</span>
+                    </div>
+                </div>
+
+                <nav class="social-nav" aria-label="Điều hướng chính">
+                    <button class="social-nav-item active" type="button" data-social-view="feed"><span>⌂</span>Bảng tin</button>
+                    <button class="social-nav-item" type="button" data-social-view="profile"><span>◉</span>Trang cá nhân</button>
+                    <button class="social-nav-item" type="button" data-social-view="friends"><span>♧</span>Bạn bè</button>
+                    <button class="social-nav-item" type="button" data-social-view="groups"><span>▦</span>Nhóm</button>
+                    <button class="social-nav-item" type="button" data-social-view="stories"><span>◌</span>Story & nhật ký</button>
+                </nav>
+
+                <div class="left-divider"></div>
+                <div class="side-section-heading">LỐI TẮT</div>
+                <button class="side-shortcut" id="openChatShortcut" type="button"><span>💬</span> M4 Chat</button>
+                <button class="side-shortcut" id="openSettingsShortcut" type="button"><span>⚙</span> Cài đặt</button>
+
+                <div class="left-sidebar-footer">
+                    <span class="online-indicator"></span>
+                    <span>M4 Social</span>
+                    <small>beta</small>
+                </div>
+            </aside>
+
+            <main class="social-main">
+                <section class="social-view active" id="socialFeedView">
+                    <div class="view-heading">
+                        <div>
+                            <p class="eyebrow">CỘNG ĐỒNG M4</p>
+                            <h1>Bảng tin</h1>
+                            <p class="view-subtitle">Cập nhật những điều mới từ bạn bè.</p>
+                        </div>
+                        <button class="accent-button" id="refreshFeedButton" type="button">↻ Làm mới</button>
+                    </div>
+
+                    <section class="stories-panel">
+                        <div class="section-heading">
+                            <div><h2>Story & nhật ký</h2><p>Tự động biến mất sau 24 giờ</p></div>
+                            <button class="text-action" type="button" data-social-view="stories">Xem tất cả →</button>
+                        </div>
+                        <div class="stories-row" id="socialStories">
+                            <button class="story-tile story-create" id="createStoryButton" type="button">
+                                <span class="story-add">＋</span><b>Tạo tin</b><small>Chia sẻ khoảnh khắc</small>
+                            </button>
+                            <div class="story-empty">Tin mới của bạn bè sẽ xuất hiện ở đây.</div>
+                        </div>
+                    </section>
+
+                    <section class="composer-card">
+                        <div class="composer-top">
+                            <div class="social-avatar" id="composerAvatar">M</div>
+                            <button class="composer-prompt" id="focusPostComposer" type="button">Bạn đang nghĩ gì?</button>
+                        </div>
+                        <textarea id="socialPostText" rows="3" maxlength="5000" placeholder="Chia sẻ điều gì đó với mọi người..."></textarea>
+                        <div class="composer-preview" id="postMediaPreview" hidden></div>
+                        <div class="composer-bottom">
+                            <div class="composer-tools">
+                                <label class="composer-tool" for="socialPostMedia">▧ <span>Ảnh / Video</span></label>
+                                <input id="socialPostMedia" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" hidden>
+                                <label class="privacy-select-wrap">◉
+                                    <select id="socialPostPrivacy" aria-label="Quyền riêng tư bài viết">
+                                        <option value="public">Công khai</option>
+                                        <option value="friends">Bạn bè</option>
+                                        <option value="private">Riêng tư</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <button class="accent-button post-submit" id="publishPostButton" type="button">Đăng bài</button>
+                        </div>
+                        <p class="inline-feedback" id="postFeedback" role="status"></p>
+                    </section>
+
+                    <div class="feed-toolbar">
+                        <h2>Bài viết mới</h2>
+                        <span>Sắp xếp: Mới nhất</span>
+                    </div>
+                    <div class="social-feed-list" id="socialFeedList">
+                        <div class="feed-placeholder"><span>✧</span><b>Bảng tin đang chờ kết nối</b><p>Bài viết của bạn và bạn bè sẽ hiển thị tại đây.</p></div>
+                    </div>
+                </section>
+
+                <section class="social-view" id="socialProfileView">
+                    <div class="profile-cover-large" id="socialProfileCover">
+                        <button class="cover-edit-button" id="editCoverButton" type="button">＋ Đổi ảnh bìa</button>
+                    </div>
+                    <div class="social-profile-header">
+                        <div class="social-profile-avatar" id="socialProfileAvatar">M</div>
+                        <div class="social-profile-identity">
+                            <h1 id="socialProfileName">Trang cá nhân</h1>
+                            <p id="socialProfileBio">Chào mừng đến với trang cá nhân M4.</p>
+                            <div class="profile-stat-row">
+                                <span><b id="profilePostCount">0</b> bài viết</span>
+                                <span><b id="profileFriendCount">0</b> bạn bè</span>
+                            </div>
+                        </div>
+                        <button class="accent-button" id="editProfileButton" type="button">Chỉnh sửa hồ sơ</button>
+                    </div>
+                    <div class="profile-content-grid">
+                        <section class="profile-info-card">
+                            <h2>Giới thiệu</h2>
+                            <p id="profileAboutText">Chưa có thông tin giới thiệu.</p>
+                            <p class="privacy-note">🔒 Chủ tài khoản có thể chọn chế độ riêng tư cho hồ sơ và từng bài viết.</p>
+                        </section>
+                        <section class="profile-posts-section">
+                            <h2>Bài viết của bạn</h2>
+                            <div id="socialProfilePosts" class="social-feed-list">
+                                <div class="feed-placeholder">Chưa có bài viết nào.</div>
+                            </div>
+                        </section>
+                    </div>
+                </section>
+
+                <section class="social-view" id="socialFriendsView">
+                    <div class="view-heading"><div><p class="eyebrow">KẾT NỐI</p><h1>Bạn bè</h1><p class="view-subtitle">Xem hồ sơ và kết nối với bạn bè.</p></div></div>
+                    <div class="social-search-card"><input id="friendProfileSearch" type="search" placeholder="Nhập username để tìm hồ sơ..."><button class="accent-button" id="findProfileButton" type="button">Tìm hồ sơ</button></div>
+                    <div class="people-grid" id="socialFriendsList"><div class="feed-placeholder">Danh sách bạn bè sẽ xuất hiện tại đây.</div></div>
+                    <div id="searchedProfile" class="searched-profile"></div>
+                </section>
+
+                <section class="social-view" id="socialGroupsView">
+                    <div class="view-heading"><div><p class="eyebrow">CỘNG ĐỒNG RIÊNG</p><h1>Nhóm của bạn</h1><p class="view-subtitle">Tạo nhóm theo chủ đề và trò chuyện cùng thành viên.</p></div><button class="accent-button" id="createGroupButton" type="button">＋ Tạo nhóm</button></div>
+                    <div class="people-grid" id="socialGroupsList"><div class="feed-placeholder">Nhóm bạn tham gia sẽ hiển thị tại đây.</div></div>
+                </section>
+
+                <section class="social-view" id="socialStoriesView">
+                    <div class="view-heading"><div><p class="eyebrow">KHOẢNH KHẮC</p><h1>Story & nhật ký</h1><p class="view-subtitle">Tin và nhật ký chỉ tồn tại trong 24 giờ.</p></div><button class="accent-button" id="newStoryButton" type="button">＋ Tạo tin</button></div>
+                    <div class="stories-management-card">
+                        <h2>Chia sẻ tin mới</h2>
+                        <textarea id="storyText" rows="3" maxlength="1500" placeholder="Viết một dòng nhật ký..."></textarea>
+                        <div class="story-create-actions">
+                            <label class="composer-tool" for="storyMedia">▧ Ảnh / Video</label>
+                            <input id="storyMedia" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm" hidden>
+                            <select id="storyPrivacy" aria-label="Quyền xem story"><option value="friends">Bạn bè</option><option value="public">Công khai</option><option value="private">Chỉ mình tôi</option></select>
+                            <button class="accent-button" id="publishStoryButton" type="button">Đăng story</button>
+                        </div>
+                        <p id="storyFeedback" class="inline-feedback" role="status"></p>
+                    </div>
+                    <div id="allStoriesList" class="people-grid"><div class="feed-placeholder">Story sẽ tự hết hạn sau 24 giờ.</div></div>
+                </section>
+            </main>
+
+            <aside class="social-right">
+                <section class="right-widget">
+                    <div class="widget-title"><h3>Hồ sơ của bạn</h3><button class="text-action" type="button" data-social-view="profile">Xem →</button></div>
+                    <div class="right-profile-row"><div class="social-avatar" id="rightMyAvatar">M</div><div><b id="rightMyUsername">Tài khoản của bạn</b><small>Trang cá nhân M4</small></div></div>
+                    <div class="right-profile-actions"><button type="button" id="rightEditProfile">Chỉnh sửa hồ sơ</button></div>
+                </section>
+                <section class="right-widget">
+                    <div class="widget-title"><h3>Bạn bè</h3><button class="text-action" type="button" data-social-view="friends">Xem tất cả</button></div>
+                    <div id="rightFriendsPreview" class="right-empty">Bạn bè của bạn sẽ xuất hiện ở đây.</div>
+                </section>
+                <section class="right-widget right-tip">
+                    <span>✦</span><b>M4 Social</b><p>Chia sẻ, kết nối và trò chuyện trong một không gian.</p>
+                </section>
+            </aside>
+        </div>
+    </div>
+
+    <div class="app" id="legacyChatApp" hidden>
 
     <!-- =========================================
          LEFT SERVER BAR
@@ -908,6 +1093,78 @@
 
 <script src="/app.js"></script>
 
+<script>
+(() => {
+    const social = document.getElementById("socialApp");
+    const legacy = document.getElementById("legacyChatApp");
+    const views = {
+        feed: "socialFeedView",
+        profile: "socialProfileView",
+        friends: "socialFriendsView",
+        groups: "socialGroupsView",
+        stories: "socialStoriesView"
+    };
+
+    function showSocialView(name) {
+        Object.values(views).forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.classList.toggle("active", id === views[name]);
+        });
+        document.querySelectorAll("[data-social-view]").forEach(button => {
+            button.classList.toggle("active", button.dataset.socialView === name);
+        });
+        if (social) social.hidden = false;
+        if (legacy) legacy.hidden = true;
+    }
+
+    document.querySelectorAll("[data-social-view]").forEach(button => {
+        button.addEventListener("click", () => showSocialView(button.dataset.socialView));
+    });
+
+    function openLegacyChat(openSettings) {
+        if (social) social.hidden = true;
+        if (legacy) legacy.hidden = false;
+        if (openSettings) {
+            const settingsButton = document.getElementById("settingsButton");
+            if (settingsButton) settingsButton.click();
+        }
+    }
+
+    ["openChatFromSocial", "openChatShortcut"].forEach(id => {
+        const button = document.getElementById(id);
+        if (button) button.addEventListener("click", () => openLegacyChat(false));
+    });
+
+    ["openSettingsShortcut"].forEach(id => {
+        const button = document.getElementById(id);
+        if (button) button.addEventListener("click", () => openLegacyChat(true));
+    });
+
+    ["socialMyAvatar", "rightEditProfile"].forEach(id => {
+        const button = document.getElementById(id);
+        if (button) button.addEventListener("click", () => showSocialView("profile"));
+    });
+
+    const prompt = document.getElementById("focusPostComposer");
+    if (prompt) prompt.addEventListener("click", () => {
+        const input = document.getElementById("socialPostText");
+        if (input) input.focus();
+    });
+
+    const createStory = document.getElementById("createStoryButton");
+    const newStory = document.getElementById("newStoryButton");
+    [createStory, newStory].forEach(button => {
+        if (button) button.addEventListener("click", () => {
+            showSocialView("stories");
+            const input = document.getElementById("storyText");
+            if (input) input.focus();
+        });
+    });
+
+    window.M4SocialUI = { showSocialView, openLegacyChat };
+})();
+</script>
+
+
 </body>
 </html>
-
