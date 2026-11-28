@@ -1,3 +1,4 @@
+
 "use strict";
 
 const express = require("express");
@@ -59,7 +60,7 @@ const pool = new Pool({
     connectionTimeoutMillis: 10000
 });
 
-pool.on("error", (error) => {
+pool.on("error", error => {
     console.error(
         "[POSTGRES] Unexpected pool error:",
         error
@@ -99,9 +100,7 @@ app.use(
 
 app.use(cookieParser());
 
-app.use(
-    express.static(PUBLIC_DIR)
-);
+app.use(express.static(PUBLIC_DIR));
 
 /* =========================================================
    HELPERS
@@ -120,6 +119,7 @@ function createID() {
 }
 
 function cleanUsername(value) {
+
     if (typeof value !== "string") {
         return "";
     }
@@ -228,8 +228,7 @@ async function initDatabase() {
 
 async function getUser(username) {
 
-    const key =
-        normalizeUsername(username);
+    const key = normalizeUsername(username);
 
     if (!key) {
         return null;
@@ -270,28 +269,19 @@ async function getUser(username) {
     };
 }
 
-async function createUser(
-    username,
-    password
-) {
+async function createUser(username, password) {
 
-    const clean =
-        cleanUsername(username);
+    const clean = cleanUsername(username);
+    const key = normalizeUsername(clean);
 
-    const key =
-        normalizeUsername(clean);
+    const passwordHash = await bcrypt.hash(
+        password,
+        12
+    );
 
-    const passwordHash =
-        await bcrypt.hash(
-            password,
-            12
-        );
+    const createdAt = now();
 
-    const createdAt =
-        now();
-
-    const avatar =
-        clean.charAt(0).toUpperCase();
+    const avatar = clean.charAt(0).toUpperCase();
 
     const result = await pool.query(
         `
@@ -327,10 +317,258 @@ async function createUser(
         usernameKey: row.username_key,
         passwordHash: row.password_hash,
         avatar: row.avatar,
-        createdAt:
-            Number(row.created_at),
+        createdAt: Number(row.created_at),
         lastLogin: null
     };
+}
+
+/* =========================================================
+   CHANGE USERNAME DATABASE
+   Cập nhật đồng bộ:
+   - users
+   - messages
+   - friend_requests
+   - friendships
+========================================================= */
+
+async function changeUsernameDatabase(
+    oldUsername,
+    newUsername
+) {
+
+    const oldKey = normalizeUsername(oldUsername);
+    const newClean = cleanUsername(newUsername);
+    const newKey = normalizeUsername(newClean);
+
+    if (!oldKey || !newKey) {
+        throw new Error("USERNAME_INVALID");
+    }
+
+    if (!validUsername(newClean)) {
+        throw new Error("USERNAME_FORMAT");
+    }
+
+    if (oldKey === newKey) {
+        throw new Error("USERNAME_SAME");
+    }
+
+    const client = await pool.connect();
+
+    try {
+
+        await client.query("BEGIN");
+
+        const currentResult = await client.query(
+            `
+            SELECT
+                username_key,
+                username,
+                avatar
+            FROM users
+            WHERE username_key = $1
+            FOR UPDATE
+            `,
+            [oldKey]
+        );
+
+        if (!currentResult.rows.length) {
+            throw new Error("USER_NOT_FOUND");
+        }
+
+        const existsResult = await client.query(
+            `
+            SELECT 1
+            FROM users
+            WHERE username_key = $1
+            LIMIT 1
+            `,
+            [newKey]
+        );
+
+        if (existsResult.rows.length) {
+            throw new Error("USERNAME_EXISTS");
+        }
+
+        /*
+           1. Cập nhật khóa người gửi và người nhận
+              trong bảng tin nhắn.
+        */
+
+        await client.query(
+            `
+            UPDATE messages
+            SET
+                sender_key = CASE
+                    WHEN sender_key = $1 THEN $2
+                    ELSE sender_key
+                END,
+
+                receiver_key = CASE
+                    WHEN receiver_key = $1 THEN $2
+                    ELSE receiver_key
+                END,
+
+                sender_username = CASE
+                    WHEN sender_key = $1 THEN $3
+                    ELSE sender_username
+                END
+
+            WHERE
+                sender_key = $1
+                OR receiver_key = $1
+            `,
+            [
+                oldKey,
+                newKey,
+                newClean
+            ]
+        );
+
+        /*
+           2. Tạo lại conversation_key.
+              Giữ nguyên lịch sử chat.
+        */
+
+        await client.query(
+            `
+            UPDATE messages
+            SET conversation_key =
+                CASE
+                    WHEN sender_key < receiver_key
+                    THEN sender_key || '::' || receiver_key
+                    ELSE receiver_key || '::' || sender_key
+                END
+
+            WHERE
+                sender_key = $1
+                OR receiver_key = $1
+            `,
+            [newKey]
+        );
+
+        /*
+           3. Cập nhật lời mời kết bạn.
+        */
+
+        await client.query(
+            `
+            UPDATE friend_requests
+            SET
+                from_key = CASE
+                    WHEN from_key = $1 THEN $2
+                    ELSE from_key
+                END,
+
+                to_key = CASE
+                    WHEN to_key = $1 THEN $2
+                    ELSE to_key
+                END,
+
+                from_username = CASE
+                    WHEN from_key = $1 THEN $3
+                    ELSE from_username
+                END,
+
+                to_username = CASE
+                    WHEN to_key = $1 THEN $3
+                    ELSE to_username
+                END
+
+            WHERE
+                from_key = $1
+                OR to_key = $1
+            `,
+            [
+                oldKey,
+                newKey,
+                newClean
+            ]
+        );
+
+        /*
+           4. Cập nhật danh sách bạn bè.
+        */
+
+        await client.query(
+            `
+            UPDATE friendships
+            SET
+                user_a = CASE
+                    WHEN user_a = $1 THEN $2
+                    ELSE user_a
+                END,
+
+                user_b = CASE
+                    WHEN user_b = $1 THEN $2
+                    ELSE user_b
+                END
+
+            WHERE
+                user_a = $1
+                OR user_b = $1
+            `,
+            [
+                oldKey,
+                newKey
+            ]
+        );
+
+        /*
+           5. Cuối cùng đổi username tài khoản.
+        */
+
+        const updated = await client.query(
+            `
+            UPDATE users
+            SET
+                username_key = $1,
+                username = $2
+            WHERE username_key = $3
+            RETURNING
+                username_key,
+                username,
+                avatar,
+                created_at,
+                last_login
+            `,
+            [
+                newKey,
+                newClean,
+                oldKey
+            ]
+        );
+
+        if (!updated.rows.length) {
+            throw new Error("USER_UPDATE_FAILED");
+        }
+
+        await client.query("COMMIT");
+
+        const row = updated.rows[0];
+
+        return {
+            username: row.username,
+            usernameKey: row.username_key,
+            avatar: row.avatar || "",
+            createdAt: Number(row.created_at),
+            lastLogin:
+                row.last_login
+                    ? Number(row.last_login)
+                    : null
+        };
+
+    } catch (error) {
+
+        try {
+            await client.query("ROLLBACK");
+        } catch {}
+
+        throw error;
+
+    } finally {
+
+        client.release();
+    }
 }
 
 /* =========================================================
@@ -352,8 +590,7 @@ function createToken(user) {
 
 function getTokenFromRequest(req) {
 
-    return req.cookies &&
-        req.cookies.m4_token
+    return req.cookies && req.cookies.m4_token
         ? req.cookies.m4_token
         : "";
 }
@@ -365,10 +602,7 @@ function verifyToken(token) {
     }
 
     try {
-        return jwt.verify(
-            token,
-            JWT_SECRET
-        );
+        return jwt.verify(token, JWT_SECRET);
     } catch {
         return null;
     }
@@ -376,41 +610,27 @@ function verifyToken(token) {
 
 async function getAuthenticatedUser(req) {
 
-    const token =
-        getTokenFromRequest(req);
+    const token = getTokenFromRequest(req);
+    const payload = verifyToken(token);
 
-    const payload =
-        verifyToken(token);
-
-    if (
-        !payload ||
-        !payload.username
-    ) {
+    if (!payload || !payload.username) {
         return null;
     }
 
-    return getUser(
-        payload.username
-    );
+    return getUser(payload.username);
 }
 
-async function requireAuth(
-    req,
-    res,
-    next
-) {
+async function requireAuth(req, res, next) {
 
     try {
 
-        const user =
-            await getAuthenticatedUser(req);
+        const user = await getAuthenticatedUser(req);
 
         if (!user) {
             return res.status(401).json({
                 success: false,
                 ok: false,
-                message:
-                    "Bạn chưa đăng nhập."
+                message: "Bạn chưa đăng nhập."
             });
         }
 
@@ -420,16 +640,12 @@ async function requireAuth(
 
     } catch (error) {
 
-        console.error(
-            "[AUTH]",
-            error
-        );
+        console.error("[AUTH]", error);
 
         return res.status(500).json({
             success: false,
             ok: false,
-            message:
-                "Không thể xác thực tài khoản."
+            message: "Không thể xác thực tài khoản."
         });
     }
 }
@@ -438,10 +654,7 @@ async function requireAuth(
    COOKIE
 ========================================================= */
 
-function setAuthCookie(
-    res,
-    token
-) {
+function setAuthCookie(res, token) {
 
     res.cookie(
         "m4_token",
@@ -450,14 +663,12 @@ function setAuthCookie(
             httpOnly: true,
 
             sameSite:
-                process.env.NODE_ENV ===
-                "production"
+                process.env.NODE_ENV === "production"
                     ? "none"
                     : "lax",
 
             secure:
-                process.env.NODE_ENV ===
-                "production",
+                process.env.NODE_ENV === "production",
 
             maxAge:
                 30 *
@@ -479,14 +690,12 @@ function clearAuthCookie(res) {
             httpOnly: true,
 
             sameSite:
-                process.env.NODE_ENV ===
-                "production"
+                process.env.NODE_ENV === "production"
                     ? "none"
                     : "lax",
 
             secure:
-                process.env.NODE_ENV ===
-                "production",
+                process.env.NODE_ENV === "production",
 
             path: "/"
         }
@@ -497,31 +706,249 @@ function clearAuthCookie(res) {
    REGISTER
 ========================================================= */
 
+app.post("/api/register", async (req, res) => {
+
+    try {
+
+        const username = cleanUsername(
+            req.body && req.body.username
+        );
+
+        const password =
+            typeof req.body?.password === "string"
+                ? req.body.password
+                : "";
+
+        const confirmPassword =
+            typeof req.body?.confirmPassword === "string"
+                ? req.body.confirmPassword
+                : "";
+
+        if (!validUsername(username)) {
+
+            return res.status(400).json({
+                success: false,
+                ok: false,
+                message:
+                    "Username chỉ được dùng chữ, số và dấu _, từ 3 đến 20 ký tự."
+            });
+        }
+
+        if (password.length < 6) {
+
+            return res.status(400).json({
+                success: false,
+                ok: false,
+                message:
+                    "Mật khẩu phải có ít nhất 6 ký tự."
+            });
+        }
+
+        if (
+            confirmPassword &&
+            password !== confirmPassword
+        ) {
+
+            return res.status(400).json({
+                success: false,
+                ok: false,
+                message: "Mật khẩu xác nhận không khớp."
+            });
+        }
+
+        const existing = await getUser(username);
+
+        if (existing) {
+
+            return res.status(409).json({
+                success: false,
+                ok: false,
+                message: "Username đã tồn tại."
+            });
+        }
+
+        const user = await createUser(
+            username,
+            password
+        );
+
+        const token = createToken(user);
+
+        setAuthCookie(res, token);
+
+        return res.json({
+            success: true,
+            ok: true,
+
+            message: "Tạo tài khoản thành công.",
+
+            user: {
+                username: user.username,
+                avatar: user.avatar,
+                online: false
+            }
+        });
+
+    } catch (error) {
+
+        console.error("[REGISTER]", error);
+
+        if (error.code === "23505") {
+
+            return res.status(409).json({
+                success: false,
+                ok: false,
+                message: "Username đã tồn tại."
+            });
+        }
+
+        return res.status(500).json({
+            success: false,
+            ok: false,
+            message: "Không thể tạo tài khoản."
+        });
+    }
+});
+
+/* =========================================================
+   LOGIN
+========================================================= */
+
+app.post("/api/login", async (req, res) => {
+
+    try {
+
+        const username = cleanUsername(
+            req.body && req.body.username
+        );
+
+        const password =
+            typeof req.body?.password === "string"
+                ? req.body.password
+                : "";
+
+        if (!username || !password) {
+
+            return res.status(400).json({
+                success: false,
+                ok: false,
+                message:
+                    "Vui lòng nhập username và mật khẩu."
+            });
+        }
+
+        const user = await getUser(username);
+
+        if (!user) {
+
+            return res.status(401).json({
+                success: false,
+                ok: false,
+                message:
+                    "Username hoặc mật khẩu không đúng."
+            });
+        }
+
+        const valid = await bcrypt.compare(
+            password,
+            user.passwordHash
+        );
+
+        if (!valid) {
+
+            return res.status(401).json({
+                success: false,
+                ok: false,
+                message:
+                    "Username hoặc mật khẩu không đúng."
+            });
+        }
+
+        const loginTime = now();
+
+        await pool.query(
+            `
+            UPDATE users
+            SET last_login = $1
+            WHERE username_key = $2
+            `,
+            [
+                loginTime,
+                user.usernameKey
+            ]
+        );
+
+        user.lastLogin = loginTime;
+
+        const token = createToken(user);
+
+        setAuthCookie(res, token);
+
+        return res.json({
+            success: true,
+            ok: true,
+
+            message: "Đăng nhập thành công.",
+
+            user: {
+                username: user.username,
+                avatar: user.avatar,
+                online: isUserOnline(user.username)
+            }
+        });
+
+    } catch (error) {
+
+        console.error("[LOGIN]", error);
+
+        return res.status(500).json({
+            success: false,
+            ok: false,
+            message: "Không thể đăng nhập."
+        });
+    }
+});
+
+/* =========================================================
+   ME
+========================================================= */
+
+app.get("/api/me", requireAuth, async (req, res) => {
+
+    const user = req.user;
+
+    return res.json({
+        success: true,
+        ok: true,
+        authenticated: true,
+
+        user: {
+            username: user.username,
+            avatar: user.avatar,
+            online: isUserOnline(user.username),
+            createdAt: user.createdAt
+        }
+    });
+});
+
+/* =========================================================
+   CHANGE USERNAME API
+   Client gọi POST /api/change-username
+   Body: { "username": "TenMoi" }
+========================================================= */
+
 app.post(
-    "/api/register",
+    "/api/change-username",
+    requireAuth,
     async (req, res) => {
 
         try {
 
-            const username =
-                cleanUsername(
-                    req.body &&
-                    req.body.username
-                );
+            const newUsername = cleanUsername(
+                req.body?.username
+            );
 
-            const password =
-                typeof req.body?.password ===
-                "string"
-                    ? req.body.password
-                    : "";
-
-            const confirmPassword =
-                typeof req.body?.confirmPassword ===
-                "string"
-                    ? req.body.confirmPassword
-                    : "";
-
-            if (!validUsername(username)) {
+            if (!validUsername(newUsername)) {
 
                 return res.status(400).json({
                     success: false,
@@ -531,90 +958,147 @@ app.post(
                 });
             }
 
-            if (password.length < 6) {
-
-                return res.status(400).json({
-                    success: false,
-                    ok: false,
-                    message:
-                        "Mật khẩu phải có ít nhất 6 ký tự."
-                });
-            }
+            const oldUsername = req.user.username;
 
             if (
-                confirmPassword &&
-                password !== confirmPassword
+                normalizeUsername(oldUsername) ===
+                normalizeUsername(newUsername)
             ) {
 
                 return res.status(400).json({
                     success: false,
                     ok: false,
                     message:
-                        "Mật khẩu xác nhận không khớp."
+                        "Username mới giống username hiện tại."
                 });
             }
 
-            const existing =
-                await getUser(username);
-
-            if (existing) {
-
-                return res.status(409).json({
-                    success: false,
-                    ok: false,
-                    message:
-                        "Username đã tồn tại."
-                });
-            }
-
-            const user =
-                await createUser(
-                    username,
-                    password
+            const updatedUser =
+                await changeUsernameDatabase(
+                    oldUsername,
+                    newUsername
                 );
 
-            const token =
-                createToken(user);
+            /*
+               Cấp JWT mới với username mới.
+               Nếu không cấp lại token, lần tải trang sau
+               sẽ không xác thực được tài khoản.
+            */
 
-            setAuthCookie(
-                res,
-                token
+            const newToken = createToken(updatedUser);
+
+            setAuthCookie(res, newToken);
+
+            /*
+               Cập nhật trạng thái online nếu đang online.
+            */
+
+            const oldKey =
+                normalizeUsername(oldUsername);
+
+            const newKey =
+                normalizeUsername(updatedUser.username);
+
+            const oldSockets =
+                onlineUsers.get(oldKey);
+
+            if (oldSockets && oldSockets.size) {
+
+                onlineUsers.delete(oldKey);
+
+                onlineUsers.set(
+                    newKey,
+                    oldSockets
+                );
+
+                for (const socketId of oldSockets) {
+
+                    const connectedSocket =
+                        io.sockets.sockets.get(socketId);
+
+                    if (connectedSocket) {
+
+                        connectedSocket.join(
+                            "user:" + newKey
+                        );
+
+                        connectedSocket.emit(
+                            "username_changed",
+                            {
+                                oldUsername,
+                                username: updatedUser.username,
+                                avatar: updatedUser.avatar
+                            }
+                        );
+                    }
+                }
+            }
+
+            io.emit(
+                "user_status",
+                {
+                    username: updatedUser.username,
+                    online: isUserOnline(updatedUser.username)
+                }
             );
 
             return res.json({
                 success: true,
                 ok: true,
 
-                message:
-                    "Tạo tài khoản thành công.",
+                message: "Đổi username thành công.",
 
                 user: {
-                    username:
-                        user.username,
-
-                    avatar:
-                        user.avatar,
-
-                    online: false
+                    username: updatedUser.username,
+                    avatar: updatedUser.avatar,
+                    online: isUserOnline(updatedUser.username)
                 }
             });
 
         } catch (error) {
 
-            console.error(
-                "[REGISTER]",
-                error
-            );
+            console.error("[CHANGE USERNAME]", error);
 
-            if (
-                error.code ===
-                "23505"
-            ) {
+            const errors = {
+                USERNAME_INVALID:
+                    "Username không hợp lệ.",
+
+                USERNAME_FORMAT:
+                    "Username phải từ 3 đến 20 ký tự, chỉ gồm chữ, số và dấu gạch dưới.",
+
+                USERNAME_SAME:
+                    "Username mới giống username hiện tại.",
+
+                USERNAME_EXISTS:
+                    "Username này đã được người khác sử dụng.",
+
+                USER_NOT_FOUND:
+                    "Không tìm thấy tài khoản.",
+
+                USER_UPDATE_FAILED:
+                    "Không thể cập nhật tài khoản."
+            };
+
+            if (errors[error.message]) {
+
+                return res.status(
+                    error.message === "USERNAME_EXISTS"
+                        ? 409
+                        : 400
+                ).json({
+                    success: false,
+                    ok: false,
+                    message: errors[error.message]
+                });
+            }
+
+            if (error.code === "23505") {
+
                 return res.status(409).json({
                     success: false,
                     ok: false,
                     message:
-                        "Username đã tồn tại."
+                        "Username này đã được người khác sử dụng."
                 });
             }
 
@@ -622,173 +1106,9 @@ app.post(
                 success: false,
                 ok: false,
                 message:
-                    "Không thể tạo tài khoản."
+                    "Không thể đổi username lúc này."
             });
         }
-    }
-);
-
-/* =========================================================
-   LOGIN
-========================================================= */
-
-app.post(
-    "/api/login",
-    async (req, res) => {
-
-        try {
-
-            const username =
-                cleanUsername(
-                    req.body &&
-                    req.body.username
-                );
-
-            const password =
-                typeof req.body?.password ===
-                "string"
-                    ? req.body.password
-                    : "";
-
-            if (
-                !username ||
-                !password
-            ) {
-
-                return res.status(400).json({
-                    success: false,
-                    ok: false,
-                    message:
-                        "Vui lòng nhập username và mật khẩu."
-                });
-            }
-
-            const user =
-                await getUser(username);
-
-            if (!user) {
-
-                return res.status(401).json({
-                    success: false,
-                    ok: false,
-                    message:
-                        "Username hoặc mật khẩu không đúng."
-                });
-            }
-
-            const valid =
-                await bcrypt.compare(
-                    password,
-                    user.passwordHash
-                );
-
-            if (!valid) {
-
-                return res.status(401).json({
-                    success: false,
-                    ok: false,
-                    message:
-                        "Username hoặc mật khẩu không đúng."
-                });
-            }
-
-            const loginTime =
-                now();
-
-            await pool.query(
-                `
-                UPDATE users
-                SET last_login = $1
-                WHERE username_key = $2
-                `,
-                [
-                    loginTime,
-                    user.usernameKey
-                ]
-            );
-
-            user.lastLogin =
-                loginTime;
-
-            const token =
-                createToken(user);
-
-            setAuthCookie(
-                res,
-                token
-            );
-
-            return res.json({
-                success: true,
-                ok: true,
-
-                message:
-                    "Đăng nhập thành công.",
-
-                user: {
-                    username:
-                        user.username,
-
-                    avatar:
-                        user.avatar,
-
-                    online:
-                        isUserOnline(
-                            user.username
-                        )
-                }
-            });
-
-        } catch (error) {
-
-            console.error(
-                "[LOGIN]",
-                error
-            );
-
-            return res.status(500).json({
-                success: false,
-                ok: false,
-                message:
-                    "Không thể đăng nhập."
-            });
-        }
-    }
-);
-
-/* =========================================================
-   ME
-========================================================= */
-
-app.get(
-    "/api/me",
-    requireAuth,
-    async (req, res) => {
-
-        const user =
-            req.user;
-
-        return res.json({
-            success: true,
-            ok: true,
-            authenticated: true,
-
-            user: {
-                username:
-                    user.username,
-
-                avatar:
-                    user.avatar,
-
-                online:
-                    isUserOnline(
-                        user.username
-                    ),
-
-                createdAt:
-                    user.createdAt
-            }
-        });
     }
 );
 
@@ -796,140 +1116,95 @@ app.get(
    LOGOUT
 ========================================================= */
 
-app.post(
-    "/api/logout",
-    (req, res) => {
+app.post("/api/logout", (req, res) => {
 
-        clearAuthCookie(res);
+    clearAuthCookie(res);
 
-        return res.json({
-            success: true,
-            ok: true
-        });
-    }
-);
+    return res.json({
+        success: true,
+        ok: true
+    });
+});
 
 /* =========================================================
    HEALTH
 ========================================================= */
 
-app.get(
-    "/api/health",
-    async (req, res) => {
+app.get("/api/health", async (req, res) => {
 
-        try {
+    try {
 
-            const db =
-                await pool.query(
-                    "SELECT NOW() AS time"
-                );
+        const db = await pool.query(
+            "SELECT NOW() AS time"
+        );
 
-            const users =
-                await pool.query(
-                    "SELECT COUNT(*)::int AS count FROM users"
-                );
+        const users = await pool.query(
+            "SELECT COUNT(*)::int AS count FROM users"
+        );
 
-            const messages =
-                await pool.query(
-                    "SELECT COUNT(*)::int AS count FROM messages"
-                );
+        const messages = await pool.query(
+            "SELECT COUNT(*)::int AS count FROM messages"
+        );
 
-            return res.json({
-                success: true,
-                ok: true,
+        return res.json({
+            success: true,
+            ok: true,
 
-                name:
-                    "M4 Chat",
+            name: "M4 Chat",
+            status: "online",
+            database: "connected",
 
-                status:
-                    "online",
+            users: users.rows[0].count,
+            messages: messages.rows[0].count,
 
-                database:
-                    "connected",
+            time: now(),
+            postgresTime: db.rows[0].time
+        });
 
-                users:
-                    users.rows[0].count,
+    } catch (error) {
 
-                messages:
-                    messages.rows[0].count,
+        console.error("[HEALTH]", error);
 
-                time:
-                    now(),
-
-                postgresTime:
-                    db.rows[0].time
-            });
-
-        } catch (error) {
-
-            console.error(
-                "[HEALTH]",
-                error
-            );
-
-            return res.status(500).json({
-                success: false,
-                ok: false,
-                status:
-                    "database_error",
-                database:
-                    "disconnected"
-            });
-        }
+        return res.status(500).json({
+            success: false,
+            ok: false,
+            status: "database_error",
+            database: "disconnected"
+        });
     }
-);
+});
 
 /* =========================================================
    ONLINE SYSTEM
 ========================================================= */
 
-const onlineUsers =
-    new Map();
+const onlineUsers = new Map();
 
-function addOnlineUser(
-    username,
-    socketId
-) {
+function addOnlineUser(username, socketId) {
 
-    const key =
-        normalizeUsername(username);
+    const key = normalizeUsername(username);
 
     if (!key) {
         return;
     }
 
-    if (
-        !onlineUsers.has(key)
-    ) {
-        onlineUsers.set(
-            key,
-            new Set()
-        );
+    if (!onlineUsers.has(key)) {
+        onlineUsers.set(key, new Set());
     }
 
-    onlineUsers
-        .get(key)
-        .add(socketId);
+    onlineUsers.get(key).add(socketId);
 
-    io.emit(
-        "user_status",
-        {
-            username,
-            online: true
-        }
-    );
+    io.emit("user_status", {
+        username,
+        online: true
+    });
 }
 
-function removeOnlineUser(
-    username,
-    socketId
-) {
+function removeOnlineUser(username, socketId) {
 
-    const key =
-        normalizeUsername(username);
+    const key = normalizeUsername(username);
 
-    const sockets =
-        onlineUsers.get(key);
+    const sockets = onlineUsers.get(key);
 
     if (!sockets) {
         return;
@@ -937,62 +1212,38 @@ function removeOnlineUser(
 
     sockets.delete(socketId);
 
-    if (
-        sockets.size === 0
-    ) {
+    if (sockets.size === 0) {
 
         onlineUsers.delete(key);
 
-        io.emit(
-            "user_status",
-            {
-                username,
-                online: false
-            }
-        );
+        io.emit("user_status", {
+            username,
+            online: false
+        });
     }
 }
 
-function isUserOnline(
-    username
-) {
+function isUserOnline(username) {
 
-    const sockets =
-        onlineUsers.get(
-            normalizeUsername(
-                username
-            )
-        );
-
-    return !!(
-        sockets &&
-        sockets.size
+    const sockets = onlineUsers.get(
+        normalizeUsername(username)
     );
+
+    return !!(sockets && sockets.size);
 }
 
-function sendToUser(
-    username,
-    event,
-    data
-) {
+function sendToUser(username, event, data) {
 
-    const sockets =
-        onlineUsers.get(
-            normalizeUsername(
-                username
-            )
-        );
+    const sockets = onlineUsers.get(
+        normalizeUsername(username)
+    );
 
     if (!sockets) {
         return false;
     }
 
     for (const id of sockets) {
-
-        io.to(id).emit(
-            event,
-            data
-        );
+        io.to(id).emit(event, data);
     }
 
     return true;
@@ -1002,175 +1253,113 @@ function sendToUser(
    USER API
 ========================================================= */
 
-app.get(
-    "/api/user/:username",
-    async (req, res) => {
+app.get("/api/user/:username", async (req, res) => {
 
-        try {
+    try {
 
-            const username =
-                cleanUsername(
-                    req.params.username
-                );
+        const username = cleanUsername(
+            req.params.username
+        );
 
-            const user =
-                await getUser(
-                    username
-                );
+        const user = await getUser(username);
 
-            if (!user) {
+        if (!user) {
 
-                return res.status(404).json({
-                    ok: false,
-                    message:
-                        "Không tìm thấy người dùng."
-                });
-            }
-
-            return res.json({
-                ok: true,
-
-                user: {
-                    username:
-                        user.username,
-
-                    avatar:
-                        user.avatar,
-
-                    online:
-                        isUserOnline(
-                            user.username
-                        )
-                }
-            });
-
-        } catch (error) {
-
-            console.error(
-                "[USER]",
-                error
-            );
-
-            return res.status(500).json({
+            return res.status(404).json({
                 ok: false,
-                message:
-                    "Không thể lấy thông tin người dùng."
+                message: "Không tìm thấy người dùng."
             });
         }
+
+        return res.json({
+            ok: true,
+
+            user: {
+                username: user.username,
+                avatar: user.avatar,
+                online: isUserOnline(user.username)
+            }
+        });
+
+    } catch (error) {
+
+        console.error("[USER]", error);
+
+        return res.status(500).json({
+            ok: false,
+            message:
+                "Không thể lấy thông tin người dùng."
+        });
     }
-);
+});
 
 /* =========================================================
    CONVERSATION
 ========================================================= */
 
-function conversationKey(
-    userA,
-    userB
-) {
+function conversationKey(userA, userB) {
 
-    const a =
-        normalizeUsername(userA);
-
-    const b =
-        normalizeUsername(userB);
+    const a = normalizeUsername(userA);
+    const b = normalizeUsername(userB);
 
     if (!a || !b) {
         return "";
     }
 
-    return [a, b]
-        .sort()
-        .join("::");
+    return [a, b].sort().join("::");
 }
 
-async function getConversation(
-    userA,
-    userB
-) {
+async function getConversation(userA, userB) {
 
-    const key =
-        conversationKey(
-            userA,
-            userB
-        );
+    const key = conversationKey(userA, userB);
 
     if (!key) {
         return [];
     }
 
-    const result =
-        await pool.query(
-            `
-            SELECT
-                id,
-                sender_username AS username,
-                sender_avatar AS avatar,
-                receiver_key,
-                text,
-                image,
-                message_time AS time,
-                reply_username,
-                reply_text
-            FROM messages
-            WHERE conversation_key = $1
-            ORDER BY message_time ASC
-            LIMIT 5000
-            `,
-            [key]
-        );
-
-    return result.rows.map(
-        row => ({
-            id:
-                row.id,
-
-            username:
-                row.username,
-
-            avatar:
-                row.avatar || "",
-
-            text:
-                row.text || "",
-
-            image:
-                row.image || "",
-
-            time:
-                Number(row.time),
-
-            reply:
-                row.reply_username ||
-                row.reply_text
-                    ? {
-                        username:
-                            row.reply_username ||
-                            "",
-
-                        text:
-                            row.reply_text ||
-                            ""
-                    }
-                    : null
-        })
+    const result = await pool.query(
+        `
+        SELECT
+            id,
+            sender_username AS username,
+            sender_avatar AS avatar,
+            receiver_key,
+            text,
+            image,
+            message_time AS time,
+            reply_username,
+            reply_text
+        FROM messages
+        WHERE conversation_key = $1
+        ORDER BY message_time ASC
+        LIMIT 5000
+        `,
+        [key]
     );
+
+    return result.rows.map(row => ({
+        id: row.id,
+        username: row.username,
+        avatar: row.avatar || "",
+        text: row.text || "",
+        image: row.image || "",
+        time: Number(row.time),
+
+        reply:
+            row.reply_username || row.reply_text
+                ? {
+                    username: row.reply_username || "",
+                    text: row.reply_text || ""
+                }
+                : null
+    }));
 }
 
-async function storeMessage(
-    from,
-    to,
-    message
-) {
+async function storeMessage(from, to, message) {
 
-    const conversation =
-        conversationKey(
-            from,
-            to
-        );
+    const conversation = conversationKey(from, to);
 
-    const sender =
-        await getUser(from);
+    const sender = await getUser(from);
 
     await pool.query(
         `
@@ -1188,52 +1377,23 @@ async function storeMessage(
             reply_text
         )
         VALUES (
-            $1,
-            $2,
-            $3,
-            $4,
-            $5,
-            $6,
-            $7,
-            $8,
-            $9,
-            $10,
-            $11
+            $1, $2, $3, $4, $5, $6,
+            $7, $8, $9, $10, $11
         )
         ON CONFLICT (id) DO NOTHING
         `,
         [
             message.id,
-
             conversation,
-
-            normalizeUsername(
-                from
-            ),
-
-            sender
-                ? sender.username
-                : from,
-
-            sender
-                ? sender.avatar
-                : "",
-
-            normalizeUsername(
-                to
-            ),
-
+            normalizeUsername(from),
+            sender ? sender.username : from,
+            sender ? sender.avatar : "",
+            normalizeUsername(to),
             message.text || "",
-
             message.image || "",
-
             message.time,
-
-            message.reply?.username ||
-                "",
-
-            message.reply?.text ||
-                ""
+            message.reply?.username || "",
+            message.reply?.text || ""
         ]
     );
 
@@ -1251,44 +1411,36 @@ app.get(
 
         try {
 
-            const user =
-                req.user.username;
+            const user = req.user.username;
 
-            const withUser =
-                cleanUsername(
-                    req.query.with
-                );
+            const withUser = cleanUsername(
+                req.query.with
+            );
 
             if (!withUser) {
 
                 return res.status(400).json({
                     ok: false,
-                    message:
-                        "Thiếu người chat."
+                    message: "Thiếu người chat."
                 });
             }
 
             return res.json({
                 ok: true,
 
-                messages:
-                    await getConversation(
-                        user,
-                        withUser
-                    )
+                messages: await getConversation(
+                    user,
+                    withUser
+                )
             });
 
         } catch (error) {
 
-            console.error(
-                "[MESSAGES]",
-                error
-            );
+            console.error("[MESSAGES]", error);
 
             return res.status(500).json({
                 ok: false,
-                message:
-                    "Không thể tải tin nhắn."
+                message: "Không thể tải tin nhắn."
             });
         }
     }
@@ -1298,56 +1450,37 @@ app.get(
    FRIENDS
 ========================================================= */
 
-async function hasFriend(
-    userA,
-    userB
-) {
+async function hasFriend(userA, userB) {
 
-    const a =
-        normalizeUsername(userA);
+    const a = normalizeUsername(userA);
+    const b = normalizeUsername(userB);
 
-    const b =
-        normalizeUsername(userB);
-
-    const result =
-        await pool.query(
-            `
-            SELECT 1
-            FROM friendships
-            WHERE
-                (user_a = $1 AND user_b = $2)
-                OR
-                (user_a = $2 AND user_b = $1)
-            LIMIT 1
-            `,
-            [a, b]
-        );
+    const result = await pool.query(
+        `
+        SELECT 1
+        FROM friendships
+        WHERE
+            (user_a = $1 AND user_b = $2)
+            OR
+            (user_a = $2 AND user_b = $1)
+        LIMIT 1
+        `,
+        [a, b]
+    );
 
     return result.rows.length > 0;
 }
 
-async function addFriendship(
-    userA,
-    userB
-) {
+async function addFriendship(userA, userB) {
 
-    const a =
-        normalizeUsername(userA);
+    const a = normalizeUsername(userA);
+    const b = normalizeUsername(userB);
 
-    const b =
-        normalizeUsername(userB);
-
-    if (
-        !a ||
-        !b ||
-        a === b
-    ) {
+    if (!a || !b || a === b) {
         return false;
     }
 
-    if (
-        await hasFriend(a, b)
-    ) {
+    if (await hasFriend(a, b)) {
         return true;
     }
 
@@ -1372,30 +1505,23 @@ async function addFriendship(
     return true;
 }
 
-async function hasPendingRequest(
-    from,
-    to
-) {
+async function hasPendingRequest(from, to) {
 
-    const a =
-        normalizeUsername(from);
+    const a = normalizeUsername(from);
+    const b = normalizeUsername(to);
 
-    const b =
-        normalizeUsername(to);
-
-    const result =
-        await pool.query(
-            `
-            SELECT 1
-            FROM friend_requests
-            WHERE
-                from_key = $1
-                AND to_key = $2
-                AND status = 'pending'
-            LIMIT 1
-            `,
-            [a, b]
-        );
+    const result = await pool.query(
+        `
+        SELECT 1
+        FROM friend_requests
+        WHERE
+            from_key = $1
+            AND to_key = $2
+            AND status = 'pending'
+        LIMIT 1
+        `,
+        [a, b]
+    );
 
     return result.rows.length > 0;
 }
@@ -1411,16 +1537,13 @@ app.get(
 
         try {
 
-            const username =
-                normalizeUsername(
-                    req.params.username
-                );
+            const username = normalizeUsername(
+                req.params.username
+            );
 
             if (
                 username !==
-                normalizeUsername(
-                    req.user.username
-                )
+                normalizeUsername(req.user.username)
             ) {
 
                 return res.status(403).json({
@@ -1430,50 +1553,37 @@ app.get(
                 });
             }
 
-            const result =
-                await pool.query(
-                    `
-                    SELECT
-                        CASE
-                            WHEN f.user_a = $1
-                            THEN f.user_b
-                            ELSE f.user_a
-                        END AS friend_key
-                    FROM friendships f
-                    WHERE
-                        f.user_a = $1
-                        OR f.user_b = $1
-                    ORDER BY f.created_at DESC
-                    `,
-                    [username]
-                );
+            const result = await pool.query(
+                `
+                SELECT
+                    CASE
+                        WHEN f.user_a = $1
+                        THEN f.user_b
+                        ELSE f.user_a
+                    END AS friend_key
+                FROM friendships f
+                WHERE
+                    f.user_a = $1
+                    OR f.user_b = $1
+                ORDER BY f.created_at DESC
+                `,
+                [username]
+            );
 
             const friends = [];
 
-            for (
-                const row of result.rows
-            ) {
+            for (const row of result.rows) {
 
-                const user =
-                    await getUser(
-                        row.friend_key
-                    );
+                const user = await getUser(row.friend_key);
 
                 if (!user) {
                     continue;
                 }
 
                 friends.push({
-                    username:
-                        user.username,
-
-                    avatar:
-                        user.avatar,
-
-                    online:
-                        isUserOnline(
-                            user.username
-                        )
+                    username: user.username,
+                    avatar: user.avatar,
+                    online: isUserOnline(user.username)
                 });
             }
 
@@ -1484,10 +1594,7 @@ app.get(
 
         } catch (error) {
 
-            console.error(
-                "[FRIENDS]",
-                error
-            );
+            console.error("[FRIENDS]", error);
 
             return res.status(500).json({
                 ok: false,
@@ -1509,79 +1616,68 @@ app.get(
 
         try {
 
-            const username =
-                normalizeUsername(
-                    req.params.username
-                );
+            const username = normalizeUsername(
+                req.params.username
+            );
 
             if (
                 username !==
-                normalizeUsername(
-                    req.user.username
-                )
+                normalizeUsername(req.user.username)
             ) {
 
                 return res.status(403).json({
                     ok: false,
-                    message:
-                        "Không hợp lệ."
+                    message: "Không hợp lệ."
                 });
             }
 
-            const incoming =
-                await pool.query(
-                    `
-                    SELECT
-                        id,
-                        from_key AS "from",
-                        to_key AS "to",
-                        from_username AS "fromUsername",
-                        to_username AS "toUsername",
-                        status,
-                        created_at AS "createdAt"
-                    FROM friend_requests
-                    WHERE
-                        to_key = $1
-                        AND status = 'pending'
-                    ORDER BY created_at DESC
-                    `,
-                    [username]
-                );
+            const incoming = await pool.query(
+                `
+                SELECT
+                    id,
+                    from_key AS "from",
+                    to_key AS "to",
+                    from_username AS "fromUsername",
+                    to_username AS "toUsername",
+                    status,
+                    created_at AS "createdAt"
+                FROM friend_requests
+                WHERE
+                    to_key = $1
+                    AND status = 'pending'
+                ORDER BY created_at DESC
+                `,
+                [username]
+            );
 
-            const outgoing =
-                await pool.query(
-                    `
-                    SELECT
-                        id,
-                        from_key AS "from",
-                        to_key AS "to",
-                        from_username AS "fromUsername",
-                        to_username AS "toUsername",
-                        status,
-                        created_at AS "createdAt"
-                    FROM friend_requests
-                    WHERE
-                        from_key = $1
-                        AND status = 'pending'
-                    ORDER BY created_at DESC
-                    `,
-                    [username]
-                );
+            const outgoing = await pool.query(
+                `
+                SELECT
+                    id,
+                    from_key AS "from",
+                    to_key AS "to",
+                    from_username AS "fromUsername",
+                    to_username AS "toUsername",
+                    status,
+                    created_at AS "createdAt"
+                FROM friend_requests
+                WHERE
+                    from_key = $1
+                    AND status = 'pending'
+                ORDER BY created_at DESC
+                `,
+                [username]
+            );
 
             return res.json({
                 ok: true,
-                incoming:
-                    incoming.rows,
-                outgoing:
-                    outgoing.rows
+                incoming: incoming.rows,
+                outgoing: outgoing.rows
             });
 
         } catch (error) {
 
-            console.error(
-                "[FRIEND REQUESTS]",
-                error
-            );
+            console.error("[FRIEND REQUESTS]", error);
 
             return res.status(500).json({
                 ok: false,
@@ -1596,1094 +1692,744 @@ app.get(
    SOCKET AUTH
 ========================================================= */
 
-function getCookieToken(
-    socket
-) {
+function getCookieToken(socket) {
 
-    const authToken =
-        socket.handshake.auth?.token;
+    const authToken = socket.handshake.auth?.token;
 
     if (authToken) {
         return authToken;
     }
 
     const cookie =
-        socket.handshake.headers?.cookie ||
-        "";
+        socket.handshake.headers?.cookie || "";
 
-    const match =
-        cookie.match(
-            /(?:^|;\s*)m4_token=([^;]+)/
-        );
+    const match = cookie.match(
+        /(?:^|;\s*)m4_token=([^;]+)/
+    );
 
     return match
         ? decodeURIComponent(match[1])
         : "";
 }
 
-async function authenticateSocket(
-    socket
-) {
+async function authenticateSocket(socket) {
 
-    const token =
-        getCookieToken(socket);
+    const token = getCookieToken(socket);
+    const payload = verifyToken(token);
 
-    const payload =
-        verifyToken(token);
-
-    if (
-        !payload ||
-        !payload.username
-    ) {
+    if (!payload || !payload.username) {
         return null;
     }
 
-    return getUser(
-        payload.username
-    );
+    return getUser(payload.username);
 }
 
 /* =========================================================
    SOCKET.IO
 ========================================================= */
 
-io.on(
-    "connection",
-    socket => {
+io.on("connection", socket => {
 
-        console.log(
-            "[SOCKET] Connected:",
+    console.log("[SOCKET] Connected:", socket.id);
+
+    let socketUsername = "";
+
+    /* ================================================
+       USER ONLINE
+    ================================================= */
+
+    socket.on("user_online", async () => {
+
+        try {
+
+            const user = await authenticateSocket(socket);
+
+            if (!user) {
+
+                socket.emit("auth_error", {
+                    error: "Bạn chưa đăng nhập."
+                });
+
+                return;
+            }
+
+            socketUsername = user.username;
+
+            socket.join(
+                "user:" + normalizeUsername(user.username)
+            );
+
+            addOnlineUser(
+                user.username,
+                socket.id
+            );
+
+            socket.emit("current_user", {
+                username: user.username,
+                avatar: user.avatar,
+                online: true
+            });
+
+            console.log(`[ONLINE] ${user.username}`);
+
+        } catch (error) {
+
+            console.error("[SOCKET AUTH]", error);
+
+            socket.emit("auth_error", {
+                error: "Lỗi xác thực."
+            });
+        }
+    });
+
+    /* ================================================
+       HISTORY
+    ================================================= */
+
+    socket.on("get_messages", async data => {
+
+        try {
+
+            if (!socketUsername) {
+
+                socket.emit("message_error", {
+                    error: "Bạn chưa đăng nhập."
+                });
+
+                return;
+            }
+
+            const withUser = cleanUsername(
+                data && (data.with || data.username)
+            );
+
+            if (!withUser) {
+                return;
+            }
+
+            const messages = await getConversation(
+                socketUsername,
+                withUser
+            );
+
+            socket.emit("message_history", {
+                username: withUser,
+                messages
+            });
+
+        } catch (error) {
+
+            console.error("[SOCKET HISTORY]", error);
+        }
+    });
+
+    /* ================================================
+       PRIVATE MESSAGE
+    ================================================= */
+
+    socket.on("private_message", async data => {
+
+        try {
+
+            if (!socketUsername) {
+
+                socket.emit("message_error", {
+                    error: "Bạn chưa đăng nhập."
+                });
+
+                return;
+            }
+
+            const from = socketUsername;
+
+            const to = cleanUsername(data?.to);
+
+            if (!to) {
+                return;
+            }
+
+            if (
+                normalizeUsername(from) ===
+                normalizeUsername(to)
+            ) {
+                return;
+            }
+
+            const receiver = await getUser(to);
+
+            if (!receiver) {
+
+                socket.emit("message_error", {
+                    error: "Không tìm thấy người nhận."
+                });
+
+                return;
+            }
+
+            const text =
+                typeof data?.text === "string"
+                    ? data.text.slice(0, 5000)
+                    : "";
+
+            const image =
+                typeof data?.image === "string"
+                    ? data.image
+                    : "";
+
+            if (image.length > 10 * 1024 * 1024) {
+
+                socket.emit("message_error", {
+                    error: "Ảnh quá lớn."
+                });
+
+                return;
+            }
+
+            if (!text && !image) {
+                return;
+            }
+
+            const sender = await getUser(from);
+
+            const message = {
+
+                id:
+                    typeof data?.id === "string"
+                        ? data.id.slice(0, 100)
+                        : createID(),
+
+                username: sender.username,
+                avatar: sender.avatar,
+
+                text,
+                image,
+
+                time:
+                    Number.isFinite(Number(data?.time))
+                        ? Number(data.time)
+                        : now(),
+
+                reply:
+                    data?.reply &&
+                    typeof data.reply === "object"
+                        ? {
+                            username: cleanUsername(
+                                data.reply.username
+                            ),
+
+                            text: String(
+                                data.reply.text || ""
+                            ).slice(0, 1000)
+                        }
+                        : null
+            };
+
+            await storeMessage(
+                from,
+                receiver.username,
+                message
+            );
+
+            socket.emit("message_saved", {
+                id: message.id,
+                to: receiver.username,
+                message
+            });
+
+            sendToUser(
+                receiver.username,
+                "private_message",
+                {
+                    ...message,
+                    from,
+                    to: receiver.username,
+                    mine: false
+                }
+            );
+
+        } catch (error) {
+
+            console.error("[PRIVATE MESSAGE]", error);
+
+            socket.emit("message_error", {
+                error: "Không thể gửi tin nhắn."
+            });
+        }
+    });
+
+    /* ================================================
+       TYPING
+    ================================================= */
+
+    socket.on("typing", data => {
+
+        if (!socketUsername) {
+            return;
+        }
+
+        const to = cleanUsername(data?.to);
+
+        if (!to) {
+            return;
+        }
+
+        sendToUser(to, "typing", {
+            username: socketUsername,
+            to,
+            stopped: data?.stopped === true
+        });
+    });
+
+    /* ================================================
+       FRIEND REQUEST
+    ================================================= */
+
+    socket.on("friend_request", async data => {
+
+        try {
+
+            if (!socketUsername) {
+
+                socket.emit("friend_request_error", {
+                    error: "Bạn chưa đăng nhập."
+                });
+
+                return;
+            }
+
+            const from = socketUsername;
+
+            const to = cleanUsername(
+                data?.to || data?.username
+            );
+
+            if (!to) {
+                return;
+            }
+
+            if (
+                normalizeUsername(from) ===
+                normalizeUsername(to)
+            ) {
+
+                socket.emit("friend_request_error", {
+                    error:
+                        "Không thể kết bạn với chính mình."
+                });
+
+                return;
+            }
+
+            const receiver = await getUser(to);
+
+            if (!receiver) {
+
+                socket.emit("friend_request_error", {
+                    error: "Không tìm thấy tài khoản."
+                });
+
+                return;
+            }
+
+            if (await hasFriend(from, to)) {
+
+                socket.emit("friend_request_error", {
+                    error: "Hai người đã là bạn."
+                });
+
+                return;
+            }
+
+            if (await hasPendingRequest(from, to)) {
+
+                socket.emit("friend_request_error", {
+                    error:
+                        "Bạn đã gửi lời mời trước đó."
+                });
+
+                return;
+            }
+
+            const reverse = await pool.query(
+                `
+                SELECT *
+                FROM friend_requests
+                WHERE
+                    from_key = $1
+                    AND to_key = $2
+                    AND status = 'pending'
+                LIMIT 1
+                `,
+                [
+                    normalizeUsername(to),
+                    normalizeUsername(from)
+                ]
+            );
+
+            if (reverse.rows.length) {
+
+                const request = reverse.rows[0];
+
+                await pool.query(
+                    `
+                    UPDATE friend_requests
+                    SET status = 'accepted'
+                    WHERE id = $1
+                    `,
+                    [request.id]
+                );
+
+                await addFriendship(from, to);
+
+                socket.emit("friend_request_accepted", {
+                    username: receiver.username
+                });
+
+                sendToUser(
+                    receiver.username,
+                    "friend_request_accepted",
+                    {
+                        username: from
+                    }
+                );
+
+                return;
+            }
+
+            const request = {
+                id: createID(),
+
+                from: normalizeUsername(from),
+                to: normalizeUsername(to),
+
+                fromUsername: from,
+                toUsername: receiver.username,
+
+                status: "pending",
+                createdAt: now()
+            };
+
+            await pool.query(
+                `
+                INSERT INTO friend_requests (
+                    id,
+                    from_key,
+                    to_key,
+                    from_username,
+                    to_username,
+                    status,
+                    created_at
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                `,
+                [
+                    request.id,
+                    request.from,
+                    request.to,
+                    request.fromUsername,
+                    request.toUsername,
+                    request.status,
+                    request.createdAt
+                ]
+            );
+
+            socket.emit("friend_request_sent", {
+                id: request.id,
+                username: receiver.username,
+                message: "Đã gửi lời mời kết bạn."
+            });
+
+            sendToUser(
+                receiver.username,
+                "friend_request",
+                {
+                    id: request.id,
+                    username: from,
+                    from,
+                    to: receiver.username,
+                    createdAt: request.createdAt
+                }
+            );
+
+        } catch (error) {
+
+            console.error("[FRIEND REQUEST]", error);
+
+            socket.emit("friend_request_error", {
+                error: "Không thể gửi lời mời."
+            });
+        }
+    });
+
+    /* ================================================
+       ACCEPT
+    ================================================= */
+
+    socket.on("accept_friend_request", async data => {
+
+        try {
+
+            if (!socketUsername) {
+                return;
+            }
+
+            const result = await pool.query(
+                `
+                SELECT *
+                FROM friend_requests
+                WHERE
+                    id = $1
+                    AND status = 'pending'
+                LIMIT 1
+                `,
+                [data?.id]
+            );
+
+            if (!result.rows.length) {
+                return;
+            }
+
+            const request = result.rows[0];
+
+            if (
+                request.to_key !==
+                normalizeUsername(socketUsername)
+            ) {
+                return;
+            }
+
+            await pool.query(
+                `
+                UPDATE friend_requests
+                SET status = 'accepted'
+                WHERE id = $1
+                `,
+                [request.id]
+            );
+
+            await addFriendship(
+                request.from_username,
+                socketUsername
+            );
+
+            socket.emit("friend_request_accepted", {
+                username: request.from_username
+            });
+
+            sendToUser(
+                request.from_username,
+                "friend_request_accepted",
+                {
+                    username: socketUsername
+                }
+            );
+
+        } catch (error) {
+
+            console.error("[ACCEPT FRIEND]", error);
+        }
+    });
+
+    /* ================================================
+       REJECT
+    ================================================= */
+
+    socket.on("reject_friend_request", async data => {
+
+        try {
+
+            if (!socketUsername) {
+                return;
+            }
+
+            const result = await pool.query(
+                `
+                SELECT *
+                FROM friend_requests
+                WHERE
+                    id = $1
+                    AND status = 'pending'
+                LIMIT 1
+                `,
+                [data?.id]
+            );
+
+            if (!result.rows.length) {
+                return;
+            }
+
+            const request = result.rows[0];
+
+            if (
+                request.to_key !==
+                normalizeUsername(socketUsername)
+            ) {
+                return;
+            }
+
+            await pool.query(
+                `
+                UPDATE friend_requests
+                SET status = 'rejected'
+                WHERE id = $1
+                `,
+                [request.id]
+            );
+
+            socket.emit("friend_request_rejected", {
+                username: request.from_username
+            });
+
+        } catch (error) {
+
+            console.error("[REJECT FRIEND]", error);
+        }
+    });
+
+    /* ================================================
+       UPDATE AVATAR
+    ================================================= */
+
+    socket.on("update_avatar", async data => {
+
+        try {
+
+            if (!socketUsername) {
+                return;
+            }
+
+            const avatar =
+                typeof data?.avatar === "string"
+                    ? data.avatar
+                    : "";
+
+            if (!avatar) {
+                return;
+            }
+
+            if (avatar.length > 7 * 1024 * 1024) {
+                return;
+            }
+
+            await pool.query(
+                `
+                UPDATE users
+                SET avatar = $1
+                WHERE username_key = $2
+                `,
+                [
+                    avatar,
+                    normalizeUsername(socketUsername)
+                ]
+            );
+
+            io.emit("user_avatar", {
+                username: socketUsername,
+                avatar
+            });
+
+            socket.emit("avatar_updated", {
+                username: socketUsername,
+                avatar
+            });
+
+        } catch (error) {
+
+            console.error("[AVATAR]", error);
+        }
+    });
+
+    /* ================================================
+       LOGOUT
+    ================================================= */
+
+    socket.on("logout", () => {
+
+        if (!socketUsername) {
+            return;
+        }
+
+        const username = socketUsername;
+
+        removeOnlineUser(
+            username,
             socket.id
         );
 
-        let socketUsername = "";
-
-        /* ================================================
-           USER ONLINE
-        ================================================= */
-
-        socket.on(
-            "user_online",
-            async () => {
-
-                try {
-
-                    const user =
-                        await authenticateSocket(
-                            socket
-                        );
-
-                    if (!user) {
-
-                        socket.emit(
-                            "auth_error",
-                            {
-                                error:
-                                    "Bạn chưa đăng nhập."
-                            }
-                        );
-
-                        return;
-                    }
-
-                    socketUsername =
-                        user.username;
-
-                    socket.join(
-                        "user:" +
-                        normalizeUsername(
-                            user.username
-                        )
-                    );
-
-                    addOnlineUser(
-                        user.username,
-                        socket.id
-                    );
-
-                    socket.emit(
-                        "current_user",
-                        {
-                            username:
-                                user.username,
-
-                            avatar:
-                                user.avatar,
-
-                            online: true
-                        }
-                    );
-
-                    console.log(
-                        `[ONLINE] ${user.username}`
-                    );
-
-                } catch (error) {
-
-                    console.error(
-                        "[SOCKET AUTH]",
-                        error
-                    );
-
-                    socket.emit(
-                        "auth_error",
-                        {
-                            error:
-                                "Lỗi xác thực."
-                        }
-                    );
-                }
-            }
+        socket.leave(
+            "user:" + normalizeUsername(username)
         );
 
-        /* ================================================
-           HISTORY
-        ================================================= */
+        socketUsername = "";
+    });
 
-        socket.on(
-            "get_messages",
-            async data => {
+    /* ================================================
+       DISCONNECT
+    ================================================= */
 
-                try {
+    socket.on("disconnect", reason => {
 
-                    if (!socketUsername) {
-
-                        socket.emit(
-                            "message_error",
-                            {
-                                error:
-                                    "Bạn chưa đăng nhập."
-                            }
-                        );
-
-                        return;
-                    }
-
-                    const withUser =
-                        cleanUsername(
-                            data &&
-                            (
-                                data.with ||
-                                data.username
-                            )
-                        );
-
-                    if (!withUser) {
-                        return;
-                    }
-
-                    const messages =
-                        await getConversation(
-                            socketUsername,
-                            withUser
-                        );
-
-                    socket.emit(
-                        "message_history",
-                        {
-                            username:
-                                withUser,
-
-                            messages
-                        }
-                    );
-
-                } catch (error) {
-
-                    console.error(
-                        "[SOCKET HISTORY]",
-                        error
-                    );
-                }
-            }
+        console.log(
+            "[SOCKET] Disconnected:",
+            socket.id,
+            reason
         );
 
-        /* ================================================
-           PRIVATE MESSAGE
-        ================================================= */
-
-        socket.on(
-            "private_message",
-            async data => {
-
-                try {
-
-                    if (!socketUsername) {
-
-                        socket.emit(
-                            "message_error",
-                            {
-                                error:
-                                    "Bạn chưa đăng nhập."
-                            }
-                        );
-
-                        return;
-                    }
-
-                    const from =
-                        socketUsername;
-
-                    const to =
-                        cleanUsername(
-                            data?.to
-                        );
-
-                    if (!to) {
-                        return;
-                    }
-
-                    if (
-                        normalizeUsername(
-                            from
-                        ) ===
-                        normalizeUsername(
-                            to
-                        )
-                    ) {
-                        return;
-                    }
-
-                    const receiver =
-                        await getUser(to);
-
-                    if (!receiver) {
-
-                        socket.emit(
-                            "message_error",
-                            {
-                                error:
-                                    "Không tìm thấy người nhận."
-                            }
-                        );
-
-                        return;
-                    }
-
-                    let text =
-                        typeof data?.text ===
-                        "string"
-                            ? data.text.slice(
-                                0,
-                                5000
-                            )
-                            : "";
-
-                    let image =
-                        typeof data?.image ===
-                        "string"
-                            ? data.image
-                            : "";
-
-                    if (
-                        image.length >
-                        10 *
-                        1024 *
-                        1024
-                    ) {
-
-                        socket.emit(
-                            "message_error",
-                            {
-                                error:
-                                    "Ảnh quá lớn."
-                            }
-                        );
-
-                        return;
-                    }
-
-                    if (
-                        !text &&
-                        !image
-                    ) {
-                        return;
-                    }
-
-                    const sender =
-                        await getUser(from);
-
-                    const message = {
-
-                        id:
-                            typeof data?.id ===
-                            "string"
-                                ? data.id.slice(
-                                    0,
-                                    100
-                                )
-                                : createID(),
-
-                        username:
-                            sender.username,
-
-                        avatar:
-                            sender.avatar,
-
-                        text,
-
-                        image,
-
-                        time:
-                            Number.isFinite(
-                                Number(
-                                    data?.time
-                                )
-                            )
-                                ? Number(
-                                    data.time
-                                )
-                                : now(),
-
-                        reply:
-                            data?.reply &&
-                            typeof data.reply ===
-                            "object"
-                                ? {
-                                    username:
-                                        cleanUsername(
-                                            data.reply.username
-                                        ),
-
-                                    text:
-                                        String(
-                                            data.reply.text ||
-                                            ""
-                                        ).slice(
-                                            0,
-                                            1000
-                                        )
-                                }
-                                : null
-                    };
-
-                    await storeMessage(
-                        from,
-                        receiver.username,
-                        message
-                    );
-
-                    socket.emit(
-                        "message_saved",
-                        {
-                            id:
-                                message.id,
-
-                            to:
-                                receiver.username,
-
-                            message
-                        }
-                    );
-
-                    sendToUser(
-                        receiver.username,
-                        "private_message",
-                        {
-                            ...message,
-
-                            from,
-
-                            to:
-                                receiver.username,
-
-                            mine: false
-                        }
-                    );
-
-                } catch (error) {
-
-                    console.error(
-                        "[PRIVATE MESSAGE]",
-                        error
-                    );
-
-                    socket.emit(
-                        "message_error",
-                        {
-                            error:
-                                "Không thể gửi tin nhắn."
-                        }
-                    );
-                }
-            }
-        );
-
-        /* ================================================
-           TYPING
-        ================================================= */
-
-        socket.on(
-            "typing",
-            data => {
-
-                if (!socketUsername) {
-                    return;
-                }
-
-                const to =
-                    cleanUsername(
-                        data?.to
-                    );
-
-                if (!to) {
-                    return;
-                }
-
-                sendToUser(
-                    to,
-                    "typing",
-                    {
-                        username:
-                            socketUsername,
-
-                        to,
-
-                        stopped:
-                            data?.stopped === true
-                    }
-                );
-            }
-        );
-
-        /* ================================================
-           FRIEND REQUEST
-        ================================================= */
-
-        socket.on(
-            "friend_request",
-            async data => {
-
-                try {
-
-                    if (!socketUsername) {
-
-                        socket.emit(
-                            "friend_request_error",
-                            {
-                                error:
-                                    "Bạn chưa đăng nhập."
-                            }
-                        );
-
-                        return;
-                    }
-
-                    const from =
-                        socketUsername;
-
-                    const to =
-                        cleanUsername(
-                            data?.to ||
-                            data?.username
-                        );
-
-                    if (!to) {
-                        return;
-                    }
-
-                    if (
-                        normalizeUsername(
-                            from
-                        ) ===
-                        normalizeUsername(
-                            to
-                        )
-                    ) {
-
-                        socket.emit(
-                            "friend_request_error",
-                            {
-                                error:
-                                    "Không thể kết bạn với chính mình."
-                            }
-                        );
-
-                        return;
-                    }
-
-                    const receiver =
-                        await getUser(to);
-
-                    if (!receiver) {
-
-                        socket.emit(
-                            "friend_request_error",
-                            {
-                                error:
-                                    "Không tìm thấy tài khoản."
-                            }
-                        );
-
-                        return;
-                    }
-
-                    if (
-                        await hasFriend(
-                            from,
-                            to
-                        )
-                    ) {
-
-                        socket.emit(
-                            "friend_request_error",
-                            {
-                                error:
-                                    "Hai người đã là bạn."
-                            }
-                        );
-
-                        return;
-                    }
-
-                    if (
-                        await hasPendingRequest(
-                            from,
-                            to
-                        )
-                    ) {
-
-                        socket.emit(
-                            "friend_request_error",
-                            {
-                                error:
-                                    "Bạn đã gửi lời mời trước đó."
-                            }
-                        );
-
-                        return;
-                    }
-
-                    const reverse =
-                        await pool.query(
-                            `
-                            SELECT *
-                            FROM friend_requests
-                            WHERE
-                                from_key = $1
-                                AND to_key = $2
-                                AND status = 'pending'
-                            LIMIT 1
-                            `,
-                            [
-                                normalizeUsername(
-                                    to
-                                ),
-
-                                normalizeUsername(
-                                    from
-                                )
-                            ]
-                        );
-
-                    if (
-                        reverse.rows.length
-                    ) {
-
-                        const request =
-                            reverse.rows[0];
-
-                        await pool.query(
-                            `
-                            UPDATE friend_requests
-                            SET status = 'accepted'
-                            WHERE id = $1
-                            `,
-                            [request.id]
-                        );
-
-                        await addFriendship(
-                            from,
-                            to
-                        );
-
-                        socket.emit(
-                            "friend_request_accepted",
-                            {
-                                username:
-                                    receiver.username
-                            }
-                        );
-
-                        sendToUser(
-                            receiver.username,
-                            "friend_request_accepted",
-                            {
-                                username:
-                                    from
-                            }
-                        );
-
-                        return;
-                    }
-
-                    const request = {
-
-                        id:
-                            createID(),
-
-                        from:
-                            normalizeUsername(
-                                from
-                            ),
-
-                        to:
-                            normalizeUsername(
-                                to
-                            ),
-
-                        fromUsername:
-                            from,
-
-                        toUsername:
-                            receiver.username,
-
-                        status:
-                            "pending",
-
-                        createdAt:
-                            now()
-                    };
-
-                    await pool.query(
-                        `
-                        INSERT INTO friend_requests (
-                            id,
-                            from_key,
-                            to_key,
-                            from_username,
-                            to_username,
-                            status,
-                            created_at
-                        )
-                        VALUES (
-                            $1,
-                            $2,
-                            $3,
-                            $4,
-                            $5,
-                            $6,
-                            $7
-                        )
-                        `,
-                        [
-                            request.id,
-
-                            request.from,
-
-                            request.to,
-
-                            request.fromUsername,
-
-                            request.toUsername,
-
-                            request.status,
-
-                            request.createdAt
-                        ]
-                    );
-
-                    socket.emit(
-                        "friend_request_sent",
-                        {
-                            id:
-                                request.id,
-
-                            username:
-                                receiver.username,
-
-                            message:
-                                "Đã gửi lời mời kết bạn."
-                        }
-                    );
-
-                    sendToUser(
-                        receiver.username,
-                        "friend_request",
-                        {
-                            id:
-                                request.id,
-
-                            username:
-                                from,
-
-                            from:
-                                from,
-
-                            to:
-                                receiver.username,
-
-                            createdAt:
-                                request.createdAt
-                        }
-                    );
-
-                } catch (error) {
-
-                    console.error(
-                        "[FRIEND REQUEST]",
-                        error
-                    );
-
-                    socket.emit(
-                        "friend_request_error",
-                        {
-                            error:
-                                "Không thể gửi lời mời."
-                        }
-                    );
-                }
-            }
-        );
-
-        /* ================================================
-           ACCEPT
-        ================================================= */
-
-        socket.on(
-            "accept_friend_request",
-            async data => {
-
-                try {
-
-                    if (!socketUsername) {
-                        return;
-                    }
-
-                    const result =
-                        await pool.query(
-                            `
-                            SELECT *
-                            FROM friend_requests
-                            WHERE
-                                id = $1
-                                AND status = 'pending'
-                            LIMIT 1
-                            `,
-                            [data?.id]
-                        );
-
-                    if (!result.rows.length) {
-                        return;
-                    }
-
-                    const request =
-                        result.rows[0];
-
-                    if (
-                        request.to_key !==
-                        normalizeUsername(
-                            socketUsername
-                        )
-                    ) {
-                        return;
-                    }
-
-                    await pool.query(
-                        `
-                        UPDATE friend_requests
-                        SET status = 'accepted'
-                        WHERE id = $1
-                        `,
-                        [request.id]
-                    );
-
-                    await addFriendship(
-                        request.from_username,
-                        socketUsername
-                    );
-
-                    socket.emit(
-                        "friend_request_accepted",
-                        {
-                            username:
-                                request.from_username
-                        }
-                    );
-
-                    sendToUser(
-                        request.from_username,
-                        "friend_request_accepted",
-                        {
-                            username:
-                                socketUsername
-                        }
-                    );
-
-                } catch (error) {
-
-                    console.error(
-                        "[ACCEPT FRIEND]",
-                        error
-                    );
-                }
-            }
-        );
-
-        /* ================================================
-           REJECT
-        ================================================= */
-
-        socket.on(
-            "reject_friend_request",
-            async data => {
-
-                try {
-
-                    if (!socketUsername) {
-                        return;
-                    }
-
-                    const result =
-                        await pool.query(
-                            `
-                            SELECT *
-                            FROM friend_requests
-                            WHERE
-                                id = $1
-                                AND status = 'pending'
-                            LIMIT 1
-                            `,
-                            [data?.id]
-                        );
-
-                    if (!result.rows.length) {
-                        return;
-                    }
-
-                    const request =
-                        result.rows[0];
-
-                    if (
-                        request.to_key !==
-                        normalizeUsername(
-                            socketUsername
-                        )
-                    ) {
-                        return;
-                    }
-
-                    await pool.query(
-                        `
-                        UPDATE friend_requests
-                        SET status = 'rejected'
-                        WHERE id = $1
-                        `,
-                        [request.id]
-                    );
-
-                    socket.emit(
-                        "friend_request_rejected",
-                        {
-                            username:
-                                request.from_username
-                        }
-                    );
-
-                } catch (error) {
-
-                    console.error(
-                        "[REJECT FRIEND]",
-                        error
-                    );
-                }
-            }
-        );
-
-        /* ================================================
-           UPDATE AVATAR
-        ================================================= */
-
-        socket.on(
-            "update_avatar",
-            async data => {
-
-                try {
-
-                    if (!socketUsername) {
-                        return;
-                    }
-
-                    const avatar =
-                        typeof data?.avatar ===
-                        "string"
-                            ? data.avatar
-                            : "";
-
-                    if (!avatar) {
-                        return;
-                    }
-
-                    if (
-                        avatar.length >
-                        7 *
-                        1024 *
-                        1024
-                    ) {
-                        return;
-                    }
-
-                    await pool.query(
-                        `
-                        UPDATE users
-                        SET avatar = $1
-                        WHERE username_key = $2
-                        `,
-                        [
-                            avatar,
-
-                            normalizeUsername(
-                                socketUsername
-                            )
-                        ]
-                    );
-
-                    io.emit(
-                        "user_avatar",
-                        {
-                            username:
-                                socketUsername,
-
-                            avatar
-                        }
-                    );
-
-                    socket.emit(
-                        "avatar_updated",
-                        {
-                            username:
-                                socketUsername,
-
-                            avatar
-                        }
-                    );
-
-                } catch (error) {
-
-                    console.error(
-                        "[AVATAR]",
-                        error
-                    );
-                }
-            }
-        );
-
-        /* ================================================
-           LOGOUT
-        ================================================= */
-
-        socket.on(
-            "logout",
-            () => {
-
-                if (!socketUsername) {
-                    return;
-                }
-
-                const username =
-                    socketUsername;
-
-                removeOnlineUser(
-                    username,
-                    socket.id
-                );
-
-                socket.leave(
-                    "user:" +
-                    normalizeUsername(
-                        username
-                    )
-                );
-
-                socketUsername = "";
-            }
-        );
-
-        /* ================================================
-           DISCONNECT
-        ================================================= */
-
-        socket.on(
-            "disconnect",
-            reason => {
-
-                console.log(
-                    "[SOCKET] Disconnected:",
-                    socket.id,
-                    reason
-                );
-
-                if (socketUsername) {
-
-                    removeOnlineUser(
-                        socketUsername,
-                        socket.id
-                    );
-                }
-            }
-        );
-    }
-);
+        if (socketUsername) {
+
+            removeOnlineUser(
+                socketUsername,
+                socket.id
+            );
+        }
+    });
+});
 
 /* =========================================================
    ROOT
 ========================================================= */
 
-app.get(
-    "/",
-    (req, res) => {
+app.get("/", (req, res) => {
 
-        const index =
-            path.join(
-                PUBLIC_DIR,
-                "index.html"
-            );
+    const index = path.join(
+        PUBLIC_DIR,
+        "index.html"
+    );
 
-        return res.sendFile(index);
-    }
-);
+    return res.sendFile(index);
+});
 
 /* =========================================================
    API 404
 ========================================================= */
 
-app.use(
-    "/api",
-    (req, res) => {
+app.use("/api", (req, res) => {
 
-        return res.status(404).json({
-            ok: false,
-            success: false,
-            message:
-                "API endpoint không tồn tại."
-        });
-    }
-);
+    return res.status(404).json({
+        ok: false,
+        success: false,
+        message: "API endpoint không tồn tại."
+    });
+});
 
 /* =========================================================
    ERROR
 ========================================================= */
 
-app.use(
-    (err, req, res, next) => {
+app.use((err, req, res, next) => {
 
-        console.error(
-            "[EXPRESS ERROR]",
-            err
-        );
+    console.error("[EXPRESS ERROR]", err);
 
-        if (res.headersSent) {
-            return next(err);
-        }
-
-        return res.status(500).json({
-            ok: false,
-            success: false,
-            message:
-                "Internal server error."
-        });
+    if (res.headersSent) {
+        return next(err);
     }
-);
+
+    return res.status(500).json({
+        ok: false,
+        success: false,
+        message: "Internal server error."
+    });
+});
 
 /* =========================================================
    START
@@ -2701,58 +2447,22 @@ async function startServer() {
             () => {
 
                 console.log("");
-                console.log(
-                    "======================================"
-                );
+                console.log("======================================");
+                console.log("       M4 CHAT SERVER ONLINE");
+                console.log("======================================");
 
-                console.log(
-                    "       M4 CHAT SERVER ONLINE"
-                );
+                console.log(`PORT: ${PORT}`);
+                console.log("DATABASE: PostgreSQL");
+                console.log("REGISTER: ENABLED");
+                console.log("LOGIN: ENABLED");
+                console.log("JWT COOKIE: ENABLED");
+                console.log("SOCKET.IO: ENABLED");
+                console.log("PRIVATE CHAT: ENABLED");
+                console.log("FRIENDS: ENABLED");
+                console.log("AVATAR: ENABLED");
+                console.log("CHANGE USERNAME: ENABLED");
 
-                console.log(
-                    "======================================"
-                );
-
-                console.log(
-                    `PORT: ${PORT}`
-                );
-
-                console.log(
-                    "DATABASE: PostgreSQL"
-                );
-
-                console.log(
-                    "REGISTER: ENABLED"
-                );
-
-                console.log(
-                    "LOGIN: ENABLED"
-                );
-
-                console.log(
-                    "JWT COOKIE: ENABLED"
-                );
-
-                console.log(
-                    "SOCKET.IO: ENABLED"
-                );
-
-                console.log(
-                    "PRIVATE CHAT: ENABLED"
-                );
-
-                console.log(
-                    "FRIENDS: ENABLED"
-                );
-
-                console.log(
-                    "AVATAR: ENABLED"
-                );
-
-                console.log(
-                    "======================================"
-                );
-
+                console.log("======================================");
                 console.log("");
             }
         );
@@ -2760,15 +2470,9 @@ async function startServer() {
     } catch (error) {
 
         console.error("");
-        console.error(
-            "======================================"
-        );
-        console.error(
-            "M4 CHAT SERVER FAILED TO START"
-        );
-        console.error(
-            "======================================"
-        );
+        console.error("======================================");
+        console.error("M4 CHAT SERVER FAILED TO START");
+        console.error("======================================");
         console.error(error);
         console.error("");
 
@@ -2780,28 +2484,20 @@ async function startServer() {
    SHUTDOWN
 ========================================================= */
 
-async function shutdown(
-    signal
-) {
+async function shutdown(signal) {
 
-    console.log(
-        `[SERVER] ${signal} received.`
-    );
+    console.log(`[SERVER] ${signal} received.`);
 
     try {
 
         await pool.end();
 
-        server.close(
-            () => {
+        server.close(() => {
 
-                console.log(
-                    "[SERVER] Closed."
-                );
+            console.log("[SERVER] Closed.");
 
-                process.exit(0);
-            }
-        );
+            process.exit(0);
+        });
 
         setTimeout(
             () => process.exit(0),
@@ -2819,15 +2515,8 @@ async function shutdown(
     }
 }
 
-process.on(
-    "SIGTERM",
-    () => shutdown("SIGTERM")
-);
-
-process.on(
-    "SIGINT",
-    () => shutdown("SIGINT")
-);
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
 
 /* =========================================================
    START
