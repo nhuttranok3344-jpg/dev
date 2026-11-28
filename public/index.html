@@ -1,11 +1,10 @@
 
-
 <!DOCTYPE html>
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#090c14">
+    <meta name="theme-color" content="#090a12">
     <title>M4 Chat</title>
 
     <link rel="stylesheet" href="/style.css">
@@ -14,77 +13,110 @@
 
 <body>
 
-<!-- =====================================
+<!-- =====================================================
      M4 SOCIAL
-===================================== -->
+===================================================== -->
 
 <div class="social-shell" id="socialApp" hidden>
 
+    <!-- TOP BAR -->
     <header class="social-topbar">
 
         <div class="social-brand">
-            <span class="brand-mark">M4</span>
+            <div class="brand-mark">M4</div>
             <span>M4 <b>Social</b></span>
         </div>
 
+        <div class="social-search">
+            <span>⌕</span>
+            <input
+                type="search"
+                id="socialGlobalSearch"
+                placeholder="Tìm kiếm trên M4 Social..."
+            >
+        </div>
+
         <button
-            id="switchToChatTop"
             class="m4-page-switch"
+            id="switchToChatTop"
             type="button"
-            title="Quay lại M4 Chat">
-            💬 <span>M4 Chat</span>
+        >
+            💬 M4 Chat
         </button>
 
         <div class="topbar-actions">
-            <button id="openChatFromSocial" type="button" title="M4 Chat">
-                💬
-            </button>
+            <button type="button" title="Thông báo">♧</button>
+            <button type="button" title="Tin nhắn" id="openChatFromSocial">✉</button>
+            <button type="button" title="Cài đặt" id="openSettingsShortcut">⚙</button>
         </div>
 
     </header>
 
 
+    <!-- MAIN LAYOUT -->
     <div class="social-layout">
 
-        <!-- THANH ĐIỀU HƯỚNG -->
-
+        <!-- LEFT SIDEBAR -->
         <aside class="social-left">
+
+            <div class="social-sidebar-profile">
+                <div class="social-avatar" id="socialSidebarAvatar">
+                    M
+                </div>
+
+                <div class="social-sidebar-user">
+                    <b id="socialSidebarName">Tài khoản của bạn</b>
+                    <small>Thành viên M4 Social</small>
+                </div>
+            </div>
+
+            <div class="left-divider"></div>
 
             <nav class="social-nav">
 
                 <button
                     class="social-nav-item active"
                     data-social-view="feed"
-                    type="button">
-                    🏠 Bảng tin
+                    type="button"
+                >
+                    <span>⌂</span>
+                    <span>Bảng tin</span>
                 </button>
 
                 <button
                     class="social-nav-item"
                     data-social-view="profile"
-                    type="button">
-                    👤 Trang cá nhân
+                    type="button"
+                >
+                    <span>♙</span>
+                    <span>Trang cá nhân</span>
                 </button>
 
                 <button
                     class="social-nav-item"
                     data-social-view="friends"
-                    type="button">
-                    👥 Bạn bè
+                    type="button"
+                >
+                    <span>♧</span>
+                    <span>Bạn bè</span>
                 </button>
 
                 <button
                     class="social-nav-item"
                     data-social-view="groups"
-                    type="button">
-                    ▦ Nhóm
+                    type="button"
+                >
+                    <span>▦</span>
+                    <span>Nhóm</span>
                 </button>
 
                 <button
                     class="social-nav-item"
                     data-social-view="stories"
-                    type="button">
-                    ◉ Story
+                    type="button"
+                >
+                    <span>◉</span>
+                    <span>Tin</span>
                 </button>
 
             </nav>
@@ -92,45 +124,58 @@
             <div class="left-divider"></div>
 
             <button id="openChatShortcut" type="button">
-                💬 M4 Chat
+                💬 Mở M4 Chat
             </button>
 
             <button id="openSettingsShortcut" type="button">
                 ⚙ Cài đặt
             </button>
 
+            <div class="social-sidebar-footer">
+                <span>M4 Social</span>
+                <small>© 2026 M4 STATUS</small>
+            </div>
+
         </aside>
 
 
-        <!-- NỘI DUNG M4 SOCIAL -->
-
+        <!-- CENTER CONTENT -->
         <main class="social-main">
 
-            <!-- BẢNG TIN -->
-
+            <!-- FEED VIEW -->
             <section
                 class="social-view active"
-                id="socialFeedView">
+                id="socialFeedView"
+            >
 
-                <h1>Bảng tin</h1>
+                <div class="view-heading">
+                    <div>
+                        <small class="view-eyebrow">M4 COMMUNITY</small>
+                        <h1>Bảng tin</h1>
+                        <p>Cập nhật những điều mới nhất từ bạn bè.</p>
+                    </div>
+                </div>
 
+
+                <!-- COMPOSER -->
                 <div class="composer-card">
 
                     <div class="composer-top">
 
                         <div
                             class="social-avatar"
-                            id="composerAvatar">
+                            id="composerAvatar"
+                        >
                             M
                         </div>
 
                         <textarea
                             id="socialPostText"
                             placeholder="Bạn đang nghĩ gì?"
-                            maxlength="5000"></textarea>
+                            rows="3"
+                        ></textarea>
 
                     </div>
-
 
                     <div class="composer-bottom">
 
@@ -139,20 +184,22 @@
                         </label>
 
                         <input
-                            id="socialPostMedia"
                             type="file"
-                            accept="image/*,video/mp4"
-                            hidden>
+                            id="socialPostMedia"
+                            accept="image/*"
+                            hidden
+                        >
 
                         <select id="socialPostPrivacy">
-                            <option value="public">Công khai</option>
-                            <option value="friends">Bạn bè</option>
-                            <option value="private">Riêng tư</option>
+                            <option value="public">🌐 Công khai</option>
+                            <option value="friends">👥 Bạn bè</option>
+                            <option value="private">🔒 Chỉ mình tôi</option>
                         </select>
 
                         <button
                             id="publishPostButton"
-                            type="button">
+                            type="button"
+                        >
                             Đăng bài
                         </button>
 
@@ -163,12 +210,28 @@
                 </div>
 
 
-                <div
-                    id="socialFeedList"
-                    class="social-feed-list">
+                <!-- FEED TOOLBAR -->
+                <div class="feed-toolbar">
+                    <div>
+                        <h2>Bài viết mới</h2>
+                        <small>Chia sẻ từ cộng đồng M4</small>
+                    </div>
+
+                    <span class="feed-live-status">
+                        ● Bảng tin
+                    </span>
+                </div>
+
+
+                <!-- POSTS -->
+                <div id="socialFeedList" class="social-feed-list">
 
                     <div class="feed-placeholder">
-                        Bài viết mới sẽ xuất hiện tại đây.
+                        <div>
+                            <div class="empty-icon">✦</div>
+                            <h3>Chưa có bài viết</h3>
+                            <p>Hãy đăng bài đầu tiên của bạn nhé!</p>
+                        </div>
                     </div>
 
                 </div>
@@ -176,39 +239,54 @@
             </section>
 
 
-            <!-- TRANG CÁ NHÂN -->
-
+            <!-- PROFILE VIEW -->
             <section
                 class="social-view"
                 id="socialProfileView"
-                hidden>
+                hidden
+            >
 
-                <h1>Trang cá nhân</h1>
+                <div class="view-heading">
+                    <div>
+                        <small class="view-eyebrow">YOUR SPACE</small>
+                        <h1>Trang cá nhân</h1>
+                        <p>Hồ sơ và những bài viết của bạn.</p>
+                    </div>
+                </div>
+
+                <div class="profile-cover-large">
+                    <div class="profile-cover-overlay">
+                        <span>HỒ SƠ M4 SOCIAL</span>
+                    </div>
+                </div>
 
                 <div class="social-profile-header">
 
                     <div
                         class="social-profile-avatar"
-                        id="socialProfileAvatar">
+                        id="socialProfileAvatar"
+                    >
                         M
                     </div>
 
-                    <div>
-                        <h2 id="socialProfileName">
-                            Tài khoản của bạn
-                        </h2>
-
+                    <div class="profile-user-info">
+                        <h2 id="socialProfileName">Người dùng</h2>
                         <p id="socialProfileBio">
-                            Chào mừng đến M4 Social.
+                            Chào mừng đến với trang cá nhân của tôi.
                         </p>
                     </div>
 
                     <button
                         id="editProfileButton"
-                        type="button">
-                        Chỉnh sửa hồ sơ
+                        type="button"
+                    >
+                        ✎ Chỉnh sửa hồ sơ
                     </button>
 
+                </div>
+
+                <div class="profile-post-heading">
+                    <h2>Bài viết của tôi</h2>
                 </div>
 
                 <div id="socialProfilePosts"></div>
@@ -216,93 +294,134 @@
             </section>
 
 
-            <!-- BẠN BÈ -->
-
+            <!-- FRIENDS VIEW -->
             <section
                 class="social-view"
                 id="socialFriendsView"
-                hidden>
+                hidden
+            >
 
-                <h1>Bạn bè</h1>
+                <div class="view-heading">
+                    <div>
+                        <small class="view-eyebrow">CONNECTIONS</small>
+                        <h1>Bạn bè</h1>
+                        <p>Tìm kiếm và kết nối với mọi người.</p>
+                    </div>
+                </div>
 
                 <div class="social-search-card">
 
                     <input
+                        type="text"
                         id="friendProfileSearch"
-                        type="search"
-                        placeholder="Tìm username...">
+                        placeholder="Nhập tên người dùng..."
+                    >
 
                     <button
                         id="findProfileButton"
-                        type="button">
+                        type="button"
+                    >
                         Tìm kiếm
                     </button>
 
                 </div>
 
-                <div id="socialFriendsList"></div>
-
                 <div id="searchedProfile"></div>
+
+                <div class="section-heading">
+                    <h2>Danh sách bạn bè</h2>
+                </div>
+
+                <div id="socialFriendsList"></div>
 
             </section>
 
 
-            <!-- NHÓM -->
-
+            <!-- GROUPS VIEW -->
             <section
                 class="social-view"
                 id="socialGroupsView"
-                hidden>
+                hidden
+            >
 
-                <h1>Nhóm</h1>
+                <div class="view-heading">
+                    <div>
+                        <small class="view-eyebrow">COMMUNITY</small>
+                        <h1>Nhóm</h1>
+                        <p>Tham gia các cộng đồng yêu thích.</p>
+                    </div>
+                </div>
 
-                <button
-                    id="createGroupButton"
-                    type="button">
-                    + Tạo nhóm
-                </button>
+                <div class="group-create-panel">
+                    <div>
+                        <h2>Cộng đồng M4</h2>
+                        <p>Tạo không gian kết nối mới.</p>
+                    </div>
+
+                    <button
+                        id="createGroupButton"
+                        type="button"
+                    >
+                        + Tạo nhóm
+                    </button>
+                </div>
 
                 <div id="socialGroupsList"></div>
 
             </section>
 
 
-            <!-- STORY -->
-
+            <!-- STORIES VIEW -->
             <section
                 class="social-view"
                 id="socialStoriesView"
-                hidden>
+                hidden
+            >
 
-                <h1>Story & Nhật ký</h1>
+                <div class="view-heading">
+                    <div>
+                        <small class="view-eyebrow">MOMENTS</small>
+                        <h1>Tin</h1>
+                        <p>Chia sẻ khoảnh khắc của bạn.</p>
+                    </div>
+                </div>
 
-                <textarea
-                    id="storyText"
-                    placeholder="Viết nhật ký..."></textarea>
+                <div class="stories-management-card">
 
-                <input
-                    id="storyMedia"
-                    type="file"
-                    accept="image/*,video/mp4"
-                    hidden>
+                    <textarea
+                        id="storyText"
+                        placeholder="Chia sẻ khoảnh khắc..."
+                    ></textarea>
 
-                <select id="storyPrivacy">
+                    <div class="story-upload-row">
 
-                    <option value="friends">Bạn bè</option>
+                        <input
+                            type="file"
+                            id="storyMedia"
+                            accept="image/*"
+                        >
 
-                    <option value="public">Công khai</option>
+                        <select id="storyPrivacy">
+                            <option value="public">Công khai</option>
+                            <option value="friends">Bạn bè</option>
+                        </select>
 
-                    <option value="private">Chỉ mình tôi</option>
+                        <button
+                            id="publishStoryButton"
+                            type="button"
+                        >
+                            Đăng tin
+                        </button>
 
-                </select>
+                    </div>
 
-                <button
-                    id="publishStoryButton"
-                    type="button">
-                    Đăng story
-                </button>
+                    <p id="storyFeedback"></p>
 
-                <p id="storyFeedback"></p>
+                </div>
+
+                <div class="section-heading">
+                    <h2>Tin gần đây</h2>
+                </div>
 
                 <div id="allStoriesList"></div>
 
@@ -310,932 +429,526 @@
 
         </main>
 
-    </div>
 
-</div>
+        <!-- RIGHT SIDEBAR -->
+        <aside class="social-right">
 
+            <div class="right-widget">
 
-<!-- =====================================
-     M4 CHAT
-===================================== -->
-
-<div class="app" id="legacyChatApp">
-
-    <!-- THANH SERVER -->
-
-    <aside class="server-bar">
-
-        <div class="server-logo">M4</div>
-
-        <div class="server-divider"></div>
-
-        <button
-            class="server-icon active"
-            type="button">
-            💬
-        </button>
-
-        <button
-            class="server-icon"
-            type="button">
-            👥
-        </button>
-
-        <button
-            class="server-icon"
-            type="button">
-            🔔
-        </button>
-
-        <button
-            class="server-icon"
-            id="openSocialFromChat"
-            type="button"
-            title="M4 Social">
-            📰
-        </button>
-
-        <div class="server-bottom">
-
-            <button
-                class="server-icon"
-                id="chatSettingsShortcut"
-                type="button">
-                ⚙️
-            </button>
-
-        </div>
-
-    </aside>
-
-
-    <!-- DANH SÁCH TIN NHẮN -->
-
-    <aside class="dm-sidebar">
-
-        <div class="dm-header">
-
-            <strong>M4 Chat</strong>
-
-            <button
-                id="openAddFriend"
-                class="header-add"
-                type="button">
-                +
-            </button>
-
-        </div>
-
-
-        <div class="friend-search-wrap">
-
-            <input
-                id="friendSearch"
-                type="text"
-                placeholder="Tìm bạn bè...">
-
-        </div>
-
-
-        <div class="dm-section-title">
-            <span>TIN NHẮN RIÊNG</span>
-        </div>
-
-
-        <div
-            id="friendRequests"
-            class="friend-requests">
-        </div>
-
-
-        <div id="defaultFriends" class="dm-list">
-
-            <button
-                class="dm-user"
-                data-user="Admin"
-                type="button">
-
-                <span class="dm-avatar">A</span>
-
-                <span class="dm-user-info">
-                    <strong>Admin</strong>
-                    <small>Hỗ trợ M4 Chat</small>
-                </span>
-
-            </button>
-
-
-            <button
-                class="dm-user"
-                data-user="TroLy"
-                type="button">
-
-                <span class="dm-avatar">T</span>
-
-                <span class="dm-user-info">
-                    <strong>TroLy</strong>
-                    <small>Trợ lý</small>
-                </span>
-
-            </button>
-
-        </div>
-
-
-        <div id="friendsList" class="dm-list"></div>
-
-
-        <!-- TÀI KHOẢN -->
-
-        <div class="user-panel">
-
-            <button
-                id="userAvatar"
-                class="user-panel-avatar"
-                type="button">
-                M
-            </button>
-
-            <div class="user-panel-info">
-
-                <strong id="usernameText">
-                    Đang tải...
-                </strong>
-
-                <span>Online</span>
-
-            </div>
-
-            <button
-                id="soundButton"
-                class="user-panel-button"
-                type="button">
-                🔊
-            </button>
-
-            <button
-                id="settingsButton"
-                class="user-panel-button"
-                type="button">
-                ⚙
-            </button>
-
-        </div>
-
-    </aside>
-
-
-    <!-- KHUNG CHAT -->
-
-    <main class="chat">
-
-        <header class="chat-header">
-
-            <div class="chat-user">
-
-                <div
-                    id="chatUserAvatar"
-                    class="chat-avatar">
-                    ?
+                <div class="widget-heading">
+                    <h3>Gợi ý kết bạn</h3>
+                    <span>✦</span>
                 </div>
 
-                <div class="chat-user-info">
+                <div id="socialSuggestionsList">
 
-                    <strong id="channelName">
-                        Chọn một người
-                    </strong>
-
-                    <span id="channelTopic">
-                        Chọn bạn bè để bắt đầu trò chuyện
-                    </span>
+                    <div class="suggestion-empty">
+                        Gợi ý kết bạn sẽ xuất hiện ở đây.
+                    </div>
 
                 </div>
 
             </div>
 
 
-            <!-- NÚT CHUYỂN M4 SOCIAL Ở GIỮA -->
+            <div class="right-widget">
 
-            <button
-                id="switchToSocialTop"
-                class="m4-page-switch"
-                type="button"
-                title="Mở M4 Social">
+                <div class="widget-heading">
+                    <h3>Đang thịnh hành</h3>
+                    <span>↗</span>
+                </div>
 
-                📰 <span>M4 Social</span>
+                <div class="trend-item">
+                    <small>Chủ đề cộng đồng</small>
+                    <b>#M4Social</b>
+                    <span>Kết nối cộng đồng</span>
+                </div>
 
-            </button>
+                <div class="trend-item">
+                    <small>Chủ đề nổi bật</small>
+                    <b>#M4Chat</b>
+                    <span>Trò chuyện mỗi ngày</span>
+                </div>
 
-        </header>
+                <div class="trend-item">
+                    <small>Chủ đề chia sẻ</small>
+                    <b>#MyMoment</b>
+                    <span>Khoảnh khắc của bạn</span>
+                </div>
+
+            </div>
 
 
-        <!-- TIN NHẮN -->
+            <div class="right-widget m4-about-widget">
 
-        <section
-            id="messages"
-            class="messages">
+                <div class="about-logo">M4</div>
 
-            <div id="welcome" class="welcome">
-
-                <div class="welcome-icon">💬</div>
-
-                <h2>Chào mừng đến M4 Chat</h2>
+                <h3>M4 Social</h3>
 
                 <p>
-                    Chọn một người ở bên trái để bắt đầu trò chuyện.
+                    Một nơi để kết nối, chia sẻ và trò chuyện
+                    cùng cộng đồng.
                 </p>
 
-            </div>
-
-        </section>
-
-
-        <div id="typing" class="typing"></div>
-
-
-        <!-- TRẢ LỜI TIN NHẮN -->
-
-        <div
-            id="replyBar"
-            class="reply-bar hidden">
-
-            <div class="reply-content">
-
-                <span>Đang trả lời</span>
-
-                <strong id="replyUsername">
-                    User
-                </strong>
-
-                <p id="replyPreview">
-                    Tin nhắn...
-                </p>
+                <small>Powered by M4 STATUS</small>
 
             </div>
 
-            <button
-                id="cancelReply"
-                type="button">
-                ×
-            </button>
-
-        </div>
-
-
-        <!-- KHUNG NHẬP TIN NHẮN -->
-
-        <footer class="composer">
-
-            <button
-                id="imageButton"
-                class="composer-button"
-                type="button">
-                ＋
-            </button>
-
-            <input
-                id="imageInput"
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                hidden>
-
-            <input
-                id="messageInput"
-                type="text"
-                placeholder="Nhắn tin..."
-                autocomplete="off"
-                maxlength="2000"
-                disabled>
-
-            <button
-                id="emojiButton"
-                class="composer-button"
-                type="button">
-                😊
-            </button>
-
-            <button
-                id="sendButton"
-                class="send-button"
-                type="button"
-                disabled>
-                ➤
-            </button>
-
-        </footer>
-
-    </main>
-
-
-    <!-- THÔNG TIN NGƯỜI DÙNG -->
-
-    <aside class="profile-panel">
-
-        <div class="profile-cover"></div>
-
-        <div class="profile-avatar-wrap">
-
-            <div
-                id="privateAvatar"
-                class="profile-avatar">
-                ?
-            </div>
-
-            <span class="profile-online"></span>
-
-        </div>
-
-
-        <div class="profile-name">
-
-            <strong id="privateUsername">
-                Chưa chọn
-            </strong>
-
-            <span id="privateStatus">
-                Offline
-            </span>
-
-        </div>
-
-
-        <div class="profile-divider"></div>
-
-
-        <div class="profile-section">
-
-            <span class="profile-label">
-                GIỚI THIỆU
-            </span>
-
-            <p>Thành viên M4 Chat</p>
-
-        </div>
-
-    </aside>
-
-</div>
-
-
-<!-- =====================================
-     MODAL THÊM BẠN
-===================================== -->
-
-<div id="addFriendModal" class="modal hidden">
-
-    <div class="modal-box">
-
-        <div class="modal-header">
-
-            <div>
-                <h2>Thêm bạn</h2>
-                <p>Nhập username để gửi lời mời.</p>
-            </div>
-
-            <button
-                id="closeAddFriend"
-                type="button">
-                ×
-            </button>
-
-        </div>
-
-
-        <label>USERNAME</label>
-
-        <input
-            id="friendUsername"
-            type="text"
-            placeholder="Nhập username..."
-            maxlength="20">
-
-        <div
-            id="friendMessage"
-            class="form-message">
-        </div>
-
-        <button
-            id="sendFriendRequest"
-            class="primary-button"
-            type="button">
-            Gửi lời mời
-        </button>
+        </aside>
 
     </div>
 
 </div>
 
 
-<!-- =====================================
-     MODAL CÀI ĐẶT
-===================================== -->
+<!-- =====================================================
+     M4 CHAT — LEGACY CHAT APP
+===================================================== -->
 
-<div id="settingsModal" class="modal hidden">
+<div id="legacyChatApp">
 
-    <div class="settings-box">
+    <!-- CHAT TOP BAR -->
+    <header class="chat-topbar">
+
+        <div class="chat-brand">
+            <div class="chat-brand-logo">M4</div>
+            <span>M4 Chat</span>
+        </div>
 
         <button
-            id="closeSettings"
-            class="settings-close"
-            type="button">
-            ×
+            id="switchToSocialTop"
+            class="m4-chat-social-switch"
+            type="button"
+        >
+            🌐 M4 Social
         </button>
 
-
-        <aside class="settings-sidebar">
-
-            <h3>Cài đặt</h3>
-
-            <button
-                class="settings-tab active"
-                data-page="account"
-                type="button">
-                👤 Tài khoản
+        <div class="chat-top-actions">
+            <button id="openSocialFromChat" type="button">
+                M4 Social
             </button>
+        </div>
 
-            <button
-                class="settings-tab"
-                data-page="appearance"
-                type="button">
-                🎨 Giao diện
-            </button>
-
-            <button
-                class="settings-tab"
-                data-page="avatar"
-                type="button">
-                🖼️ Avatar
-            </button>
-
-            <button
-                class="settings-tab"
-                data-page="sound"
-                type="button">
-                🔊 Âm thanh
-            </button>
+    </header>
 
 
-            <button
-                id="logoutButton"
-                class="logout-button"
-                type="button">
-                🚪 Đăng xuất
-            </button>
+    <!-- CHAT MAIN -->
+    <div class="chat-container">
+
+        <!-- DM SIDEBAR -->
+        <aside class="dm-sidebar">
+
+            <div class="dm-sidebar-header">
+                <h2>Tin nhắn</h2>
+
+                <button
+                    id="addFriendButton"
+                    type="button"
+                >
+                    +
+                </button>
+            </div>
+
+            <div class="dm-search">
+                <input
+                    type="text"
+                    id="friendSearch"
+                    placeholder="Tìm kiếm..."
+                >
+            </div>
+
+            <div class="dm-sidebar-section">
+                <h3>Bạn bè</h3>
+                <div id="friendsList"></div>
+            </div>
+
+            <div class="dm-sidebar-section">
+                <h3>Lời mời kết bạn</h3>
+                <div id="friendRequestsList"></div>
+            </div>
 
         </aside>
 
 
-        <section class="settings-content">
+        <!-- CHAT CONTENT -->
+        <main class="chat-main">
 
-            <!-- TÀI KHOẢN -->
+            <header class="chat-header">
 
-            <div
-                id="page-account"
-                class="settings-page">
-
-                <h2>Tài khoản</h2>
-
-                <div class="account-card">
-
-                    <div
-                        id="accountAvatar"
-                        class="account-avatar">
+                <div class="chat-header-user">
+                    <div id="chatHeaderAvatar" class="chat-avatar">
                         M
                     </div>
 
                     <div>
-
-                        <strong id="accountUsername">
-                            Đang tải...
-                        </strong>
-
-                        <span>Tài khoản M4 Chat</span>
-
-                    </div>
-
-                </div>
-
-
-                <div class="setting-item">
-
-                    <div>
-
-                        <strong>Username</strong>
-
-                        <small>
-                            Tên hiển thị của bạn.
+                        <h3 id="chatHeaderName">M4 Chat</h3>
+                        <small id="chatHeaderStatus">
+                            Chọn một cuộc trò chuyện
                         </small>
-
                     </div>
-
-
-                    <div class="username-change">
-
-                        <input
-                            id="newUsername"
-                            type="text"
-                            maxlength="20"
-                            placeholder="Username mới">
-
-                        <button
-                            id="changeUsernameButton"
-                            type="button">
-                            Lưu
-                        </button>
-
-                    </div>
-
                 </div>
 
-
-                <div
-                    id="usernameMessage"
-                    class="form-message">
+                <div class="chat-header-actions">
+                    <button id="openChatProfile" type="button">
+                        Hồ sơ
+                    </button>
                 </div>
+
+            </header>
+
+
+            <!-- MESSAGES -->
+            <div id="messagesContainer" class="messages-container">
+
+                <div id="messagesList"></div>
 
             </div>
 
 
-            <!-- GIAO DIỆN -->
-
-            <div
-                id="page-appearance"
-                class="settings-page hidden">
-
-                <h2>Giao diện</h2>
-
-                <div class="setting-item">
-
-                    <div>
-
-                        <strong>Chế độ tối</strong>
-
-                        <small>
-                            Giao diện tối M4 Chat.
-                        </small>
-
-                    </div>
+            <!-- TYPING -->
+            <div id="typingIndicator"></div>
 
 
-                    <label class="switch">
-
-                        <input
-                            id="darkToggle"
-                            type="checkbox"
-                            checked>
-
-                        <span></span>
-
-                    </label>
-
-                </div>
-
-            </div>
-
-
-            <!-- AVATAR -->
-
-            <div
-                id="page-avatar"
-                class="settings-page hidden">
-
-                <h2>Avatar</h2>
-
-                <div
-                    id="settingsAvatar"
-                    class="settings-avatar">
-                    M
-                </div>
-
-
-                <label
-                    for="avatarUpload"
-                    class="upload-button">
-                    📷 Tải ảnh lên
-                </label>
+            <!-- MESSAGE COMPOSER -->
+            <form id="messageForm" class="message-composer">
 
                 <input
-                    id="avatarUpload"
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    hidden>
+                    id="messageImageInput"
+                    accept="image/*"
+                    hidden
+                >
 
-            </div>
+                <button
+                    type="button"
+                    id="attachImageButton"
+                    title="Gửi ảnh"
+                >
+                    ▧
+                </button>
+
+                <textarea
+                    id="messageInput"
+                    placeholder="Nhập tin nhắn..."
+                    rows="1"
+                ></textarea>
+
+                <button
+                    type="submit"
+                    id="sendMessageButton"
+                >
+                    Gửi
+                </button>
+
+            </form>
+
+        </main>
 
 
-            <!-- ÂM THANH -->
+        <!-- PROFILE PANEL -->
+        <aside id="chatProfilePanel" class="chat-profile-panel">
+
+            <div class="chat-profile-cover"></div>
 
             <div
-                id="page-sound"
-                class="settings-page hidden">
-
-                <h2>Âm thanh</h2>
-
-                <div class="setting-item">
-
-                    <div>
-
-                        <strong>Âm thanh tin nhắn</strong>
-
-                        <small>
-                            Phát âm thanh khi có tin nhắn mới.
-                        </small>
-
-                    </div>
-
-
-                    <label class="switch">
-
-                        <input
-                            id="soundToggle"
-                            type="checkbox"
-                            checked>
-
-                        <span></span>
-
-                    </label>
-
-                </div>
-
+                class="chat-profile-avatar"
+                id="profilePanelAvatar"
+            >
+                M
             </div>
 
-        </section>
+            <h3 id="profilePanelName">Người dùng</h3>
+
+            <p id="profilePanelUsername"></p>
+
+            <div id="profilePanelActions"></div>
+
+        </aside>
+
+    </div>
+
+
+    <!-- CURRENT USER PANEL -->
+    <div class="current-user-panel">
+
+        <div id="currentUserAvatar" class="chat-avatar">
+            M
+        </div>
+
+        <div class="current-user-info">
+            <b id="currentUserName">Tài khoản</b>
+            <small id="currentUserStatus">Đang hoạt động</small>
+        </div>
+
+        <button id="openSettingsButton" type="button">
+            ⚙
+        </button>
 
     </div>
 
 </div>
 
 
-<!-- =====================================
-     JAVASCRIPT M4 CHAT
-===================================== -->
+<!-- =====================================================
+     ADD FRIEND MODAL
+===================================================== -->
+
+<div class="modal-overlay" id="addFriendModal" hidden>
+
+    <div class="modal-card">
+
+        <div class="modal-header">
+            <h2>Thêm bạn bè</h2>
+
+            <button
+                type="button"
+                class="close-modal"
+                data-close-modal="addFriendModal"
+            >
+                ×
+            </button>
+        </div>
+
+        <div class="modal-body">
+
+            <input
+                type="text"
+                id="addFriendUsername"
+                placeholder="Nhập tên người dùng..."
+            >
+
+            <button
+                type="button"
+                id="sendFriendRequestButton"
+            >
+                Gửi lời mời
+            </button>
+
+            <p id="addFriendFeedback"></p>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     SETTINGS MODAL
+===================================================== -->
+
+<div class="modal-overlay" id="settingsModal" hidden>
+
+    <div class="modal-card settings-card">
+
+        <div class="modal-header">
+            <h2>Cài đặt</h2>
+
+            <button
+                type="button"
+                class="close-modal"
+                data-close-modal="settingsModal"
+            >
+                ×
+            </button>
+        </div>
+
+        <div class="modal-body">
+
+            <label for="settingsDisplayName">
+                Tên hiển thị
+            </label>
+
+            <input
+                type="text"
+                id="settingsDisplayName"
+                placeholder="Tên hiển thị"
+            >
+
+            <label for="settingsAvatar">
+                Ảnh đại diện
+            </label>
+
+            <input
+                type="file"
+                id="settingsAvatar"
+                accept="image/*"
+            >
+
+            <label for="settingsBio">
+                Giới thiệu
+            </label>
+
+            <textarea
+                id="settingsBio"
+                placeholder="Giới thiệu về bạn..."
+            ></textarea>
+
+            <div class="settings-options">
+
+                <label>
+                    <input type="checkbox" id="darkModeToggle" checked>
+                    Chế độ tối
+                </label>
+
+                <label>
+                    <input type="checkbox" id="soundToggle" checked>
+                    Âm thanh thông báo
+                </label>
+
+            </div>
+
+            <button
+                type="button"
+                id="saveSettingsButton"
+            >
+                Lưu cài đặt
+            </button>
+
+            <button
+                type="button"
+                id="logoutButton"
+                class="logout-button"
+            >
+                Đăng xuất
+            </button>
+
+            <p id="settingsFeedback"></p>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<!-- =====================================================
+     SCRIPTS
+===================================================== -->
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/app.js"></script>
 
 
-<!-- =====================================
-     JAVASCRIPT M4 SOCIAL + CHUYỂN TRANG
-===================================== -->
-
+<!-- PAGE SWITCHER -->
 <script>
-(() => {
+"use strict";
 
-    const social = document.getElementById("socialApp");
-    const chat = document.getElementById("legacyChatApp");
+(function () {
 
-    if (!social || !chat) return;
+    const socialApp = document.getElementById("socialApp");
+    const chatApp = document.getElementById("legacyChatApp");
 
+    if (!socialApp || !chatApp) return;
 
     const views = {
-        feed: "socialFeedView",
-        profile: "socialProfileView",
-        friends: "socialFriendsView",
-        groups: "socialGroupsView",
-        stories: "socialStoriesView"
+        feed: document.getElementById("socialFeedView"),
+        profile: document.getElementById("socialProfileView"),
+        friends: document.getElementById("socialFriendsView"),
+        groups: document.getElementById("socialGroupsView"),
+        stories: document.getElementById("socialStoriesView")
     };
 
+    function showSocialView(viewName) {
 
-    // HIỂN THỊ M4 SOCIAL
+        Object.entries(views).forEach(([name, element]) => {
 
-    function showSocialView(name = "feed") {
+            if (!element) return;
 
-        if (!views[name]) {
-            name = "feed";
-        }
+            const active = name === viewName;
 
-        Object.entries(views).forEach(([key, id]) => {
-
-            const element = document.getElementById(id);
-
-            if (element) {
-                element.classList.toggle("active", key === name);
-                element.hidden = key !== name;
-            }
+            element.hidden = !active;
+            element.classList.toggle("active", active);
 
         });
 
-
-        document.querySelectorAll("[data-social-view]").forEach(button => {
+        document.querySelectorAll(
+            "#socialApp [data-social-view]"
+        ).forEach(button => {
 
             button.classList.toggle(
                 "active",
-                button.dataset.socialView === name
+                button.dataset.socialView === viewName
             );
 
         });
 
-
-        social.hidden = false;
-        chat.hidden = true;
-
-        window.scrollTo(0, 0);
+        socialApp.hidden = false;
+        chatApp.hidden = true;
 
     }
 
+    function openSocial(viewName = "feed") {
+        showSocialView(viewName);
+    }
 
-    // HIỂN THỊ M4 CHAT
+    function openChat() {
+        socialApp.hidden = true;
+        chatApp.hidden = false;
+    }
 
-    function openChat(openSettings = false) {
+    document.querySelectorAll(
+        "#socialApp [data-social-view]"
+    ).forEach(button => {
 
-        social.hidden = true;
-        chat.hidden = false;
+        button.addEventListener("click", () => {
+            showSocialView(button.dataset.socialView);
+        });
 
-        window.scrollTo(0, 0);
+    });
 
-        if (openSettings) {
+    [
+        "switchToChatTop",
+        "openChatFromSocial",
+        "openChatShortcut"
+    ].forEach(id => {
 
-            const settingsButton =
-                document.getElementById("settingsButton");
+        const button = document.getElementById(id);
 
-            if (settingsButton) {
-                settingsButton.click();
-            }
-
+        if (button) {
+            button.addEventListener("click", openChat);
         }
 
-    }
+    });
 
+    [
+        "switchToSocialTop",
+        "openSocialFromChat"
+    ].forEach(id => {
 
-    // CHUYỂN CÁC TRANG SOCIAL
+        const button = document.getElementById(id);
 
-    document.querySelectorAll("[data-social-view]").forEach(button => {
+        if (button) {
+            button.addEventListener("click", () => {
+                openSocial("feed");
+            });
+        }
+
+    });
+
+    document.querySelectorAll("[data-close-modal]").forEach(button => {
 
         button.addEventListener("click", () => {
 
-            showSocialView(button.dataset.socialView);
+            const modal = document.getElementById(
+                button.dataset.closeModal
+            );
+
+            if (modal) modal.hidden = true;
 
         });
 
     });
-
-
-    // SOCIAL → CHAT
-
-    [
-        "openChatFromSocial",
-        "openChatShortcut",
-        "switchToChatTop"
-    ].forEach(id => {
-
-        const button = document.getElementById(id);
-
-        if (button) {
-
-            button.addEventListener("click", () => {
-
-                openChat(false);
-
-            });
-
-        }
-
-    });
-
-
-    // CHAT → SOCIAL
-
-    [
-        "openSocialFromChat",
-        "switchToSocialTop"
-    ].forEach(id => {
-
-        const button = document.getElementById(id);
-
-        if (button) {
-
-            button.addEventListener("click", () => {
-
-                showSocialView("feed");
-
-            });
-
-        }
-
-    });
-
-
-    // CÀI ĐẶT TỪ CHAT
-
-    const chatSettingsShortcut =
-        document.getElementById("chatSettingsShortcut");
-
-    if (chatSettingsShortcut) {
-
-        chatSettingsShortcut.addEventListener("click", () => {
-
-            const settingsButton =
-                document.getElementById("settingsButton");
-
-            if (settingsButton) {
-                settingsButton.click();
-            }
-
-        });
-
-    }
-
-
-    // CÀI ĐẶT TỪ SOCIAL
-
-    const socialSettingsShortcut =
-        document.getElementById("openSettingsShortcut");
-
-    if (socialSettingsShortcut) {
-
-        socialSettingsShortcut.addEventListener("click", () => {
-
-            openChat(true);
-
-        });
-
-    }
-
-
-    // TRANG CÁ NHÂN
-
-    [
-        "socialMyAvatar",
-        "rightEditProfile"
-    ].forEach(id => {
-
-        const button = document.getElementById(id);
-
-        if (button) {
-
-            button.addEventListener("click", () => {
-
-                showSocialView("profile");
-
-            });
-
-        }
-
-    });
-
-
-    // FOCUS Ô ĐĂNG BÀI
-
-    const postPrompt =
-        document.getElementById("focusPostComposer");
-
-    if (postPrompt) {
-
-        postPrompt.addEventListener("click", () => {
-
-            const postInput =
-                document.getElementById("socialPostText");
-
-            if (postInput) {
-                postInput.focus();
-            }
-
-        });
-
-    }
-
-
-    // TẠO STORY
-
-    [
-        "createStoryButton",
-        "newStoryButton"
-    ].forEach(id => {
-
-        const button = document.getElementById(id);
-
-        if (button) {
-
-            button.addEventListener("click", () => {
-
-                showSocialView("stories");
-
-                const storyInput =
-                    document.getElementById("storyText");
-
-                if (storyInput) {
-                    storyInput.focus();
-                }
-
-            });
-
-        }
-
-    });
-
-
-    // MẶC ĐỊNH MỞ M4 CHAT
-
-    social.hidden = true;
-    chat.hidden = false;
-
-
-    // CHO PHÉP APP.JS GỌI CHUYỂN TRANG
 
     window.M4SocialUI = {
         showSocialView,
+        openSocial,
         openChat
     };
+
+    // Mặc định mở M4 Chat
+    socialApp.hidden = true;
+    chatApp.hidden = false;
 
 })();
 </script>
