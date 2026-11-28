@@ -1,5 +1,4 @@
 
-
 <!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -10,6 +9,32 @@
 
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/social.css">
+
+    <style>
+        [hidden] {
+            display: none !important;
+        }
+
+        .social-media-preview:empty,
+        .story-media-preview:empty {
+            display: none;
+        }
+
+        .social-media-preview img,
+        .social-media-preview video,
+        .story-media-preview img,
+        .story-media-preview video {
+            max-width: 100%;
+            max-height: 420px;
+            border-radius: 12px;
+            object-fit: contain;
+        }
+
+        .social-group-detail[hidden],
+        .social-view[hidden] {
+            display: none !important;
+        }
+    </style>
 </head>
 
 <body>
@@ -35,6 +60,7 @@
                 id="socialGlobalSearch"
                 type="search"
                 placeholder="Tìm kiếm trên M4 Social..."
+                autocomplete="off"
             >
         </div>
 
@@ -47,8 +73,17 @@
         </button>
 
         <div class="topbar-actions">
-            <button type="button" title="Thông báo">♧</button>
-            <button id="openChatFromSocial" type="button" title="M4 Chat">
+            <button
+                id="socialNotificationButton"
+                type="button"
+                title="Thông báo">
+                ♧
+            </button>
+
+            <button
+                id="openChatFromSocial"
+                type="button"
+                title="M4 Chat">
                 💬
             </button>
         </div>
@@ -60,15 +95,15 @@
 
     <div class="social-layout">
 
-        <!-- =================================
-             LEFT SIDEBAR
-        ================================== -->
+        <!-- LEFT SIDEBAR -->
 
         <aside class="social-left">
 
             <div class="social-sidebar-profile">
 
-                <div class="social-avatar" id="socialSidebarAvatar">
+                <div
+                    class="social-avatar"
+                    id="socialSidebarAvatar">
                     M
                 </div>
 
@@ -155,9 +190,7 @@
         </aside>
 
 
-        <!-- =================================
-             CENTER CONTENT
-        ================================== -->
+        <!-- CENTER CONTENT -->
 
         <main class="social-main">
 
@@ -176,6 +209,32 @@
                 </div>
 
 
+                <!-- STORIES PREVIEW -->
+
+                <div class="stories-preview-card">
+
+                    <div class="feed-toolbar">
+                        <div>
+                            <h2>Tin của bạn bè</h2>
+                            <small>Những khoảnh khắc gần đây</small>
+                        </div>
+
+                        <button
+                            type="button"
+                            data-social-view="stories">
+                            Xem tất cả
+                        </button>
+                    </div>
+
+                    <div id="socialStoriesPreview">
+                        <div class="feed-placeholder">
+                            Chưa có tin mới.
+                        </div>
+                    </div>
+
+                </div>
+
+
                 <!-- COMPOSER -->
 
                 <div class="composer-card">
@@ -191,8 +250,16 @@
                         <textarea
                             id="socialPostText"
                             placeholder="Bạn đang nghĩ gì?"
-                            maxlength="5000"></textarea>
+                            maxlength="5000"
+                        ></textarea>
 
+                    </div>
+
+                    <!-- MEDIA PREVIEW -->
+
+                    <div
+                        id="socialPostPreview"
+                        class="social-media-preview">
                     </div>
 
                     <div class="composer-bottom">
@@ -204,8 +271,9 @@
                         <input
                             id="socialPostMedia"
                             type="file"
-                            accept="image/*,video/mp4"
-                            hidden>
+                            accept="image/*,video/mp4,video/webm"
+                            hidden
+                        >
 
                         <select id="socialPostPrivacy">
                             <option value="public">🌐 Công khai</option>
@@ -221,7 +289,10 @@
 
                     </div>
 
-                    <p id="postFeedback"></p>
+                    <p
+                        id="postFeedback"
+                        aria-live="polite">
+                    </p>
 
                 </div>
 
@@ -272,11 +343,19 @@
                     </div>
                 </div>
 
-                <div class="profile-cover-large">
+                <!-- COVER -->
+
+                <div
+                    class="profile-cover-large"
+                    id="socialProfileCover">
+
                     <div class="profile-cover-label">
                         M4 SOCIAL PROFILE
                     </div>
+
                 </div>
+
+                <!-- PROFILE INFORMATION -->
 
                 <div class="social-profile-header">
 
@@ -295,6 +374,12 @@
                         <p id="socialProfileBio">
                             Chào mừng đến M4 Social.
                         </p>
+
+                        <div id="socialProfileStats">
+                            <span id="socialProfileFriendCount">
+                                0 bạn bè
+                            </span>
+                        </div>
 
                     </div>
 
@@ -335,7 +420,9 @@
                     <input
                         id="friendProfileSearch"
                         type="search"
-                        placeholder="Tìm username...">
+                        placeholder="Tìm username..."
+                        autocomplete="off"
+                    >
 
                     <button
                         id="findProfileButton"
@@ -372,9 +459,12 @@
                 </div>
 
                 <div class="group-create-panel">
+
                     <div>
                         <h2>Cộng đồng M4</h2>
-                        <p>Kết nối cùng những người có chung sở thích.</p>
+                        <p>
+                            Kết nối cùng những người có chung sở thích.
+                        </p>
                     </div>
 
                     <button
@@ -382,9 +472,27 @@
                         type="button">
                         + Tạo nhóm
                     </button>
+
                 </div>
 
+                <!-- GROUP LIST -->
+
                 <div id="socialGroupsList"></div>
+
+                <!-- GROUP DETAIL -->
+
+                <div
+                    id="socialGroupDetail"
+                    class="social-group-detail"
+                    hidden>
+
+                    <div id="socialGroupHeader"></div>
+
+                    <div id="socialGroupMembers"></div>
+
+                    <div id="socialGroupPosts"></div>
+
+                </div>
 
             </section>
 
@@ -400,7 +508,10 @@
                     <div>
                         <span class="view-eyebrow">MOMENTS</span>
                         <h1>Story & Nhật ký</h1>
-                        <p>Chia sẻ những khoảnh khắc của bạn.</p>
+                        <p>
+                            Chia sẻ những khoảnh khắc của bạn.
+                            Tin tự hết hạn sau 24 giờ.
+                        </p>
                     </div>
                 </div>
 
@@ -408,17 +519,27 @@
 
                     <textarea
                         id="storyText"
-                        placeholder="Viết nhật ký..."></textarea>
+                        placeholder="Viết nhật ký..."
+                        maxlength="2000">
+                    </textarea>
 
-                    <label for="storyMedia" class="story-media-label">
+                    <label
+                        for="storyMedia"
+                        class="story-media-label">
                         📷 Chọn ảnh hoặc video
                     </label>
 
                     <input
                         id="storyMedia"
                         type="file"
-                        accept="image/*,video/mp4"
-                        hidden>
+                        accept="image/*,video/mp4,video/webm"
+                        hidden
+                    >
+
+                    <div
+                        id="storyMediaPreview"
+                        class="story-media-preview">
+                    </div>
 
                     <select id="storyPrivacy">
                         <option value="friends">Bạn bè</option>
@@ -432,7 +553,10 @@
                         Đăng story
                     </button>
 
-                    <p id="storyFeedback"></p>
+                    <p
+                        id="storyFeedback"
+                        aria-live="polite">
+                    </p>
 
                 </div>
 
@@ -447,13 +571,9 @@
         </main>
 
 
-        <!-- =================================
-             RIGHT SIDEBAR
-        ================================== -->
+        <!-- RIGHT SIDEBAR -->
 
         <aside class="social-right">
-
-            <!-- FRIEND SUGGESTIONS -->
 
             <div class="right-widget">
 
@@ -470,8 +590,6 @@
 
             </div>
 
-
-            <!-- TRENDING -->
 
             <div class="right-widget">
 
@@ -501,8 +619,6 @@
             </div>
 
 
-            <!-- ABOUT -->
-
             <div class="right-widget m4-about-widget">
 
                 <div class="about-logo">M4</div>
@@ -531,7 +647,7 @@
 
 <div class="app" id="legacyChatApp">
 
-    <!-- THANH SERVER -->
+    <!-- SERVER BAR -->
 
     <aside class="server-bar">
 
@@ -573,7 +689,7 @@
     </aside>
 
 
-    <!-- DANH SÁCH TIN NHẮN -->
+    <!-- DM SIDEBAR -->
 
     <aside class="dm-sidebar">
 
@@ -643,7 +759,7 @@
         <div id="friendsList" class="dm-list"></div>
 
 
-        <!-- TÀI KHOẢN -->
+        <!-- USER PANEL -->
 
         <div class="user-panel">
 
@@ -683,7 +799,7 @@
     </aside>
 
 
-    <!-- KHUNG CHAT -->
+    <!-- CHAT WINDOW -->
 
     <main class="chat">
 
@@ -724,7 +840,7 @@
         </header>
 
 
-        <!-- TIN NHẮN -->
+        <!-- MESSAGES -->
 
         <section id="messages" class="messages">
 
@@ -745,7 +861,7 @@
         <div id="typing" class="typing"></div>
 
 
-        <!-- TRẢ LỜI TIN NHẮN -->
+        <!-- REPLY BAR -->
 
         <div id="replyBar" class="reply-bar hidden">
 
@@ -764,7 +880,7 @@
         </div>
 
 
-        <!-- KHUNG NHẬP TIN NHẮN -->
+        <!-- MESSAGE COMPOSER -->
 
         <footer class="composer">
 
@@ -809,7 +925,7 @@
     </main>
 
 
-    <!-- THÔNG TIN NGƯỜI DÙNG -->
+    <!-- USER PROFILE PANEL -->
 
     <aside class="profile-panel">
 
@@ -847,7 +963,7 @@
 
 
 <!-- =====================================
-     MODAL THÊM BẠN
+     ADD FRIEND MODAL
 ===================================== -->
 
 <div id="addFriendModal" class="modal hidden">
@@ -888,7 +1004,7 @@
 
 
 <!-- =====================================
-     MODAL CÀI ĐẶT
+     SETTINGS MODAL
 ===================================== -->
 
 <div id="settingsModal" class="modal hidden">
@@ -946,7 +1062,7 @@
 
         <section class="settings-content">
 
-            <!-- TÀI KHOẢN -->
+            <!-- ACCOUNT -->
 
             <div id="page-account" class="settings-page">
 
@@ -1000,7 +1116,7 @@
             </div>
 
 
-            <!-- GIAO DIỆN -->
+            <!-- APPEARANCE -->
 
             <div
                 id="page-appearance"
@@ -1039,7 +1155,9 @@
 
                 <h2>Avatar</h2>
 
-                <div id="settingsAvatarPreview" class="settings-avatar">
+                <div
+                    id="settingsAvatar"
+                    class="settings-avatar">
                     M
                 </div>
 
@@ -1058,7 +1176,7 @@
             </div>
 
 
-            <!-- ÂM THANH -->
+            <!-- SOUND -->
 
             <div
                 id="page-sound"
@@ -1128,7 +1246,9 @@
 
     function showSocialView(name = "feed") {
 
-        if (!views[name]) name = "feed";
+        if (!views[name]) {
+            name = "feed";
+        }
 
         Object.entries(views).forEach(([key, id]) => {
 
@@ -1136,8 +1256,10 @@
 
             if (!element) return;
 
-            element.hidden = key !== name;
-            element.classList.toggle("active", key === name);
+            const active = key === name;
+
+            element.hidden = !active;
+            element.classList.toggle("active", active);
 
         });
 
@@ -1206,9 +1328,11 @@
         const button = document.getElementById(id);
 
         if (button) {
+
             button.addEventListener("click", () => {
                 showSocialView("feed");
             });
+
         }
 
     });
@@ -1225,10 +1349,7 @@
 
             openChat();
 
-            const settingsButton =
-                document.getElementById("settingsButton");
-
-            if (settingsButton) settingsButton.click();
+            document.getElementById("settingsButton")?.click();
 
         });
 
@@ -1244,17 +1365,14 @@
 
         chatSettings.addEventListener("click", () => {
 
-            const settingsButton =
-                document.getElementById("settingsButton");
-
-            if (settingsButton) settingsButton.click();
+            document.getElementById("settingsButton")?.click();
 
         });
 
     }
 
 
-    // EXPOSE API
+    // EXPOSE PAGE SWITCHER
 
     window.M4SocialUI = {
         showSocialView,
