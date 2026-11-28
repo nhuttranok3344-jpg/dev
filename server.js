@@ -1,4 +1,5 @@
 
+
 "use strict";
 
 const express = require("express");
@@ -219,6 +220,32 @@ async function initDatabase() {
         ON friendships(user_b)
     `);
 
+    /* =====================================================
+       SOCIAL POSTS
+    ===================================================== */
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS posts (
+            id VARCHAR(150) PRIMARY KEY,
+            author_key VARCHAR(30) NOT NULL,
+            author_username VARCHAR(30) NOT NULL,
+            author_avatar TEXT DEFAULT '',
+            content TEXT DEFAULT '',
+            image TEXT DEFAULT '',
+            created_at BIGINT NOT NULL
+        )
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_posts_created
+        ON posts(created_at DESC)
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_posts_author
+        ON posts(author_key, created_at DESC)
+    `);
+
     console.log("[POSTGRES] Database ready.");
 }
 
@@ -329,6 +356,7 @@ async function createUser(username, password) {
    - messages
    - friend_requests
    - friendships
+   - posts
 ========================================================= */
 
 async function changeUsernameDatabase(
@@ -389,10 +417,7 @@ async function changeUsernameDatabase(
             throw new Error("USERNAME_EXISTS");
         }
 
-        /*
-           1. Cập nhật khóa người gửi và người nhận
-              trong bảng tin nhắn.
-        */
+        /* Cập nhật tin nhắn */
 
         await client.query(
             `
@@ -424,10 +449,7 @@ async function changeUsernameDatabase(
             ]
         );
 
-        /*
-           2. Tạo lại conversation_key.
-              Giữ nguyên lịch sử chat.
-        */
+        /* Tạo lại conversation_key */
 
         await client.query(
             `
@@ -446,9 +468,7 @@ async function changeUsernameDatabase(
             [newKey]
         );
 
-        /*
-           3. Cập nhật lời mời kết bạn.
-        */
+        /* Cập nhật lời mời kết bạn */
 
         await client.query(
             `
@@ -485,9 +505,7 @@ async function changeUsernameDatabase(
             ]
         );
 
-        /*
-           4. Cập nhật danh sách bạn bè.
-        */
+        /* Cập nhật danh sách bạn bè */
 
         await client.query(
             `
@@ -513,9 +531,24 @@ async function changeUsernameDatabase(
             ]
         );
 
-        /*
-           5. Cuối cùng đổi username tài khoản.
-        */
+        /* Cập nhật bài viết cũ */
+
+        await client.query(
+            `
+            UPDATE posts
+            SET
+                author_key = $1,
+                author_username = $2
+            WHERE author_key = $3
+            `,
+            [
+                newKey,
+                newClean,
+                oldKey
+            ]
+        );
+
+        /* Cuối cùng đổi username tài khoản */
 
         const updated = await client.query(
             `
@@ -933,7 +966,7 @@ app.get("/api/me", requireAuth, async (req, res) => {
 
 /* =========================================================
    CHANGE USERNAME API
-   Client gọi POST /api/change-username
+   POST /api/change-username
    Body: { "username": "TenMoi" }
 ========================================================= */
 
@@ -979,19 +1012,9 @@ app.post(
                     newUsername
                 );
 
-            /*
-               Cấp JWT mới với username mới.
-               Nếu không cấp lại token, lần tải trang sau
-               sẽ không xác thực được tài khoản.
-            */
-
             const newToken = createToken(updatedUser);
 
             setAuthCookie(res, newToken);
-
-            /*
-               Cập nhật trạng thái online nếu đang online.
-            */
 
             const oldKey =
                 normalizeUsername(oldUsername);
@@ -1017,6 +1040,10 @@ app.post(
                         io.sockets.sockets.get(socketId);
 
                     if (connectedSocket) {
+
+                        connectedSocket.leave(
+                            "user:" + oldKey
+                        );
 
                         connectedSocket.join(
                             "user:" + newKey
@@ -1146,6 +1173,10 @@ app.get("/api/health", async (req, res) => {
             "SELECT COUNT(*)::int AS count FROM messages"
         );
 
+        const posts = await pool.query(
+            "SELECT COUNT(*)::int AS count FROM posts"
+        );
+
         return res.json({
             success: true,
             ok: true,
@@ -1156,6 +1187,7 @@ app.get("/api/health", async (req, res) => {
 
             users: users.rows[0].count,
             messages: messages.rows[0].count,
+            posts: posts.rows[0].count,
 
             time: now(),
             postgresTime: db.rows[0].time
@@ -1441,6 +1473,311 @@ app.get(
             return res.status(500).json({
                 ok: false,
                 message: "Không thể tải tin nhắn."
+            });
+        }
+    }
+);
+
+/* =========================================================
+   SOCIAL POSTS
+========================================================= */
+
+/*
+   POST /api/posts
+
+   Body:
+   {
+       "content": "Nội dung bài viết",
+       "image": "data:image/png;base64,..."
+   }
+
+   GET /api/posts
+
+   DELETE /api/posts/:id
+*/
+
+/* Tạo bài viết */
+
+app.post(
+    "/api/posts",
+    requireAuth,
+    async (req, res) => {
+
+        try {
+
+            const content =
+                typeof req.body?.content === "string"
+                    ? req.body.content.trim().slice(0, 10000)
+                    : "";
+
+            const image =
+                typeof req.body?.image === "string"
+                    ? req.body.image
+                    : "";
+
+            if (!content && !image) {
+
+                return res.status(400).json({
+                    success: false,
+                    ok: false,
+                    message:
+                        "Bài viết cần có nội dung hoặc hình ảnh."
+                });
+            }
+
+            if (image.length > 10 * 1024 * 1024) {
+
+                return res.status(413).json({
+                    success: false,
+                    ok: false,
+                    message: "Ảnh bài viết quá lớn."
+                });
+            }
+
+            if (
+                image &&
+                !/^data:image\/(png|jpe?g|gif|webp);base64,/i.test(image)
+            ) {
+
+                return res.status(400).json({
+                    success: false,
+                    ok: false,
+                    message:
+                        "Định dạng hình ảnh không hợp lệ."
+                });
+            }
+
+            const user = req.user;
+
+            const post = {
+                id: createID(),
+                author_key: user.usernameKey,
+                author_username: user.username,
+                author_avatar: user.avatar || "",
+                content,
+                image,
+                created_at: now()
+            };
+
+            await pool.query(
+                `
+                INSERT INTO posts (
+                    id,
+                    author_key,
+                    author_username,
+                    author_avatar,
+                    content,
+                    image,
+                    created_at
+                )
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
+                `,
+                [
+                    post.id,
+                    post.author_key,
+                    post.author_username,
+                    post.author_avatar,
+                    post.content,
+                    post.image,
+                    post.created_at
+                ]
+            );
+
+            const responsePost = {
+                id: post.id,
+                username: post.author_username,
+                avatar: post.author_avatar,
+                content: post.content,
+                image: post.image,
+                time: post.created_at,
+                createdAt: post.created_at,
+                mine: true
+            };
+
+            io.emit("new_post", responsePost);
+
+            return res.status(201).json({
+                success: true,
+                ok: true,
+                message: "Đăng bài viết thành công.",
+                post: responsePost
+            });
+
+        } catch (error) {
+
+            console.error("[CREATE POST]", error);
+
+            return res.status(500).json({
+                success: false,
+                ok: false,
+                message: "Không thể đăng bài viết."
+            });
+        }
+    }
+);
+
+/* Lấy danh sách bài viết */
+
+app.get(
+    "/api/posts",
+    requireAuth,
+    async (req, res) => {
+
+        try {
+
+            const limit = Math.min(
+                Math.max(
+                    Number.parseInt(req.query.limit, 10) || 30,
+                    1
+                ),
+                100
+            );
+
+            const before = Number(req.query.before);
+
+            let result;
+
+            if (
+                Number.isFinite(before) &&
+                before > 0
+            ) {
+
+                result = await pool.query(
+                    `
+                    SELECT
+                        id,
+                        author_key,
+                        author_username,
+                        author_avatar,
+                        content,
+                        image,
+                        created_at
+                    FROM posts
+                    WHERE created_at < $1
+                    ORDER BY created_at DESC
+                    LIMIT $2
+                    `,
+                    [before, limit]
+                );
+
+            } else {
+
+                result = await pool.query(
+                    `
+                    SELECT
+                        id,
+                        author_key,
+                        author_username,
+                        author_avatar,
+                        content,
+                        image,
+                        created_at
+                    FROM posts
+                    ORDER BY created_at DESC
+                    LIMIT $1
+                    `,
+                    [limit]
+                );
+            }
+
+            const currentKey =
+                normalizeUsername(req.user.username);
+
+            const posts = result.rows.map(row => ({
+                id: row.id,
+                username: row.author_username,
+                avatar: row.author_avatar || "",
+                content: row.content || "",
+                image: row.image || "",
+                time: Number(row.created_at),
+                createdAt: Number(row.created_at),
+                mine: row.author_key === currentKey
+            }));
+
+            return res.json({
+                success: true,
+                ok: true,
+                posts
+            });
+
+        } catch (error) {
+
+            console.error("[GET POSTS]", error);
+
+            return res.status(500).json({
+                success: false,
+                ok: false,
+                message: "Không thể tải bảng tin."
+            });
+        }
+    }
+);
+
+/* Xóa bài viết của chính mình */
+
+app.delete(
+    "/api/posts/:id",
+    requireAuth,
+    async (req, res) => {
+
+        try {
+
+            const postId = String(
+                req.params.id || ""
+            ).slice(0, 150);
+
+            if (!postId) {
+
+                return res.status(400).json({
+                    success: false,
+                    ok: false,
+                    message: "Thiếu ID bài viết."
+                });
+            }
+
+            const result = await pool.query(
+                `
+                DELETE FROM posts
+                WHERE
+                    id = $1
+                    AND author_key = $2
+                RETURNING id
+                `,
+                [
+                    postId,
+                    req.user.usernameKey
+                ]
+            );
+
+            if (!result.rows.length) {
+
+                return res.status(404).json({
+                    success: false,
+                    ok: false,
+                    message:
+                        "Không tìm thấy bài viết hoặc bạn không có quyền xóa."
+                });
+            }
+
+            io.emit("post_deleted", {
+                id: postId
+            });
+
+            return res.json({
+                success: true,
+                ok: true,
+                message: "Đã xóa bài viết.",
+                id: postId
+            });
+
+        } catch (error) {
+
+            console.error("[DELETE POST]", error);
+
+            return res.status(500).json({
+                success: false,
+                ok: false,
+                message: "Không thể xóa bài viết."
             });
         }
     }
@@ -2461,6 +2798,9 @@ async function startServer() {
                 console.log("FRIENDS: ENABLED");
                 console.log("AVATAR: ENABLED");
                 console.log("CHANGE USERNAME: ENABLED");
+                console.log("SOCIAL POSTS: ENABLED");
+                console.log("POST IMAGE: ENABLED");
+                console.log("DELETE POST: ENABLED");
 
                 console.log("======================================");
                 console.log("");
