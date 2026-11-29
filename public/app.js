@@ -499,34 +499,34 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 if (!confirmed) return;
 
+                deleteButton.disabled = true;
+                deleteButton.textContent = "Đang xóa...";
+
                 try {
-                    const response = await fetch(
-                        `/api/posts/${encodeURIComponent(post.id)}`,
-                        {
-                            method: "DELETE",
-                            credentials: "include"
-                        }
+                    await requestJSON(
+                        /api/posts/${encodeURIComponent(post.id)},
+                        { method: "DELETE" }
                     );
-
-                    const data = await response.json().catch(() => ({}));
-
-                    if (!response.ok) {
-                        throw new Error(data.message || "Không thể xóa bài viết.");
-                    }
-
-                    article.remove();
 
                     socialPosts = socialPosts.filter(
                         item => String(item.id) !== String(post.id)
                     );
 
+                    article.remove();
+
+                    if (socialFeedList && !socialFeedList.children.length) {
+                        socialFeedList.textContent = "Chưa có bài viết.";
+                    }
+
+                    if (socialProfilePosts) {
+                        renderOwnProfilePosts();
+                    }
+
                     setMessage(postFeedback, "Đã xóa bài viết.");
-                    loadSocialFeed();
                 } catch (error) {
-                    setMessage(
-                        postFeedback,
-                        error.message || "Có lỗi khi xóa bài viết."
-                    );
+                    deleteButton.disabled = false;
+                    deleteButton.textContent = "Xóa bài viết";
+                    alert(error.message || "Không thể xóa bài viết.");
                 }
             });
 
@@ -537,20 +537,38 @@ document.addEventListener("DOMContentLoaded", () => {
         target.appendChild(article);
     }
 
-    function renderSocialPosts(posts, target = socialFeedList) {
-        if (!target) return;
+    function renderSocialFeed() {
+        if (!socialFeedList) return;
 
-        target.innerHTML = "";
+        socialFeedList.innerHTML = "";
 
-        if (!Array.isArray(posts) || posts.length === 0) {
-            const empty = document.createElement("div");
-            empty.className = "social-empty";
-            empty.textContent = "Chưa có bài viết nào.";
-            target.appendChild(empty);
+        if (!socialPosts.length) {
+            socialFeedList.textContent = "Chưa có bài viết.";
             return;
         }
 
-        posts.forEach(post => renderSocialPost(post, target));
+        socialPosts.forEach(post => {
+            renderSocialPost(post, socialFeedList);
+        });
+    }
+
+    function renderOwnProfilePosts() {
+        if (!socialProfilePosts) return;
+
+        socialProfilePosts.innerHTML = "";
+
+        const ownPosts = socialPosts.filter(post =>
+            normalize(post.username) === normalize(currentUser?.username)
+        );
+
+        if (!ownPosts.length) {
+            socialProfilePosts.textContent = "Bạn chưa có bài viết nào.";
+            return;
+        }
+
+        ownPosts.forEach(post => {
+            renderSocialPost(post, socialProfilePosts);
+        });
     }
 
     /* =====================================================
@@ -558,65 +576,51 @@ document.addEventListener("DOMContentLoaded", () => {
     ===================================================== */
 
     async function loadSocialFeed() {
-        if (!socialFeedList || socialFeedLoading) return;
+        if (!currentUser || socialFeedLoading) return;
 
         socialFeedLoading = true;
 
+        if (socialFeedList && !socialPosts.length) {
+            socialFeedList.textContent = "Đang tải bài viết...";
+        }
+
         try {
-            const response = await fetch("/api/posts", {
-                method: "GET",
-                credentials: "include",
-                headers: {
-                    "Accept": "application/json"
-                }
-            });
-
-            const data = await response.json().catch(() => ({}));
-
-            if (!response.ok) {
-                throw new Error(
-                    data.message || "Không thể tải bảng tin."
-                );
-            }
+            const data = await requestJSON("/api/posts?limit=50");
 
             socialPosts = Array.isArray(data.posts)
                 ? data.posts
                 : [];
 
-            renderSocialPosts(socialPosts);
+            renderSocialFeed();
+            renderOwnProfilePosts();
+
         } catch (error) {
-            socialFeedList.innerHTML = "";
+            console.error("[SOCIAL FEED]", error);
 
-            const errorBox = document.createElement("div");
-            errorBox.className = "social-empty";
-            errorBox.textContent =
-                error.message || "Không thể tải bảng tin.";
-
-            socialFeedList.appendChild(errorBox);
+            if (socialFeedList) {
+                socialFeedList.textContent =
+                    error.message || "Không thể tải bảng tin.";
+            }
         } finally {
             socialFeedLoading = false;
         }
     }
 
     /* =====================================================
-       M4 SOCIAL - CREATE POST
+       M4 SOCIAL - PUBLISH POST
     ===================================================== */
 
     async function publishSocialPost() {
         if (!currentUser) {
-            setMessage(postFeedback, "Bạn cần đăng nhập để đăng bài.");
+            setMessage(postFeedback, "Bạn cần đăng nhập trước.");
             return;
         }
 
-        const content = String(socialPostText?.value || "").trim();
+        const content = socialPostText?.value?.trim() || "";
 
         if (!content && !selectedPostImage) {
             setMessage(postFeedback, "Hãy nhập nội dung hoặc chọn ảnh.");
-            return;
-        }
-
-        if (content.length > 10000) {
-            setMessage(postFeedback, "Nội dung bài viết quá dài.");
+            socialPostText?.focus();
             return;
         }
 
@@ -625,13 +629,13 @@ document.addEventListener("DOMContentLoaded", () => {
             publishPostButton.textContent = "Đang đăng...";
         }
 
+        setMessage(postFeedback, "Đang gửi bài viết lên máy chủ...");
+
         try {
-            const response = await fetch("/api/posts", {
+            const data = await requestJSON("/api/posts", {
                 method: "POST",
-                credentials: "include",
                 headers: {
-                    "Content-Type": "application/json",
-                    "Accept": "application/json"
+                    "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
                     content,
@@ -639,29 +643,36 @@ document.addEventListener("DOMContentLoaded", () => {
                 })
             });
 
-            const data = await response.json().catch(() => ({}));
-
-            if (!response.ok) {
-                throw new Error(
-                    data.message || "Không thể đăng bài viết."
+            if (data.post) {
+                const exists = socialPosts.some(
+                    post => String(post.id) === String(data.post.id)
                 );
+
+                if (!exists) {
+                    socialPosts.unshift(data.post);
+                }
             }
 
             if (socialPostText) socialPostText.value = "";
-
             if (socialPostMedia) socialPostMedia.value = "";
 
             selectedPostImage = "";
             removeSocialPreview();
 
-            setMessage(postFeedback, "Đăng bài thành công.");
+            renderSocialFeed();
+            renderOwnProfilePosts();
 
-            await loadSocialFeed();
-            await loadMySocialPosts();
-        } catch (error) {
             setMessage(
                 postFeedback,
-                error.message || "Có lỗi khi đăng bài."
+                data.message || "Đăng bài thành công!"
+            );
+
+        } catch (error) {
+            console.error("[PUBLISH POST]", error);
+
+            setMessage(
+                postFeedback,
+                error.message || "Không thể đăng bài viết."
             );
         } finally {
             if (publishPostButton) {
@@ -676,41 +687,21 @@ document.addEventListener("DOMContentLoaded", () => {
         publishSocialPost
     );
 
-    /* =====================================================
-       M4 SOCIAL - MY PROFILE POSTS
-    ===================================================== */
-
-    async function loadMySocialPosts() {
-        if (!socialProfilePosts || !currentUser) return;
-
-        try {
-            const response = await fetch("/api/posts", {
-                method: "GET",
-                credentials: "include"
-            });
-
-            const data = await response.json().catch(() => ({}));
-
-            if (!response.ok) return;
-
-            const posts = Array.isArray(data.posts)
-                ? data.posts.filter(post =>
-                    normalize(post.username) ===
-                    normalize(currentUser.username)
-                )
-                : [];
-
-            renderSocialPosts(posts, socialProfilePosts);
-        } catch (error) {
-            console.error("Load profile posts:", error);
+    socialPostText?.addEventListener("keydown", event => {
+        if (
+            event.key === "Enter" &&
+            (event.ctrlKey || event.metaKey)
+        ) {
+            event.preventDefault();
+            publishSocialPost();
         }
-    }
+    });
 
     /* =====================================================
-       M4 SOCIAL - PROFILE DISPLAY
+       M4 SOCIAL - PROFILE
     ===================================================== */
 
-    function renderMySocialProfile() {
+    function updateSocialProfile() {
         if (!currentUser) return;
 
         setAvatarElement(
@@ -723,42 +714,265 @@ document.addEventListener("DOMContentLoaded", () => {
             socialProfileName.textContent = currentUser.username;
         }
 
-        if (socialProfileBio) {
-            socialProfileBio.textContent =
-                currentUser.bio || "Chưa có tiểu sử.";
+        if (socialProfileBio && !socialProfileBio.textContent.trim()) {
+            socialProfileBio.textContent = "Chưa có tiểu sử.";
         }
 
-        loadMySocialPosts();
+        renderOwnProfilePosts();
+    }
+
+    /* Tải lại bảng tin khi người dùng mở mục Bảng tin */
+
+    document.querySelectorAll('[data-social-view="feed"]').forEach(button => {
+        button.addEventListener("click", () => {
+            loadSocialFeed();
+        });
+    });
+
+    /* Tải bài viết cá nhân khi mở Hồ sơ */
+
+    document.querySelectorAll('[data-social-view="profile"]').forEach(button => {
+        button.addEventListener("click", () => {
+            updateSocialProfile();
+            loadSocialFeed();
+        });
+    });
+
+    /* =====================================================
+       RESPONSIVE HELPERS
+    ===================================================== */
+
+    function isMobile() {
+        return window.matchMedia("(max-width: 768px)").matches;
+    }
+
+    function rootElement() {
+        return document.documentElement;
+    }
+
+    function bodyElement() {
+        return document.body;
+    }
+
+    function addClass(element, className) {
+        element?.classList.add(className);
+    }
+
+    function removeClass(element, className) {
+        element?.classList.remove(className);
+    }
+
+    function toggleClass(element, className, state) {
+        element?.classList.toggle(className, state);
+    }
+
+    const mobileMenuButton = document.querySelector(
+        "#mobileMenuButton, #menuButton, .mobile-menu-button, .menu-button, [data-mobile-menu]"
+    );
+
+    const sidebar = document.querySelector(
+        "#sidebar, .sidebar, .chat-sidebar, .left-sidebar"
+    );
+
+    const mobileBackButton = document.querySelector(
+        "#mobileBackButton, #backButton, .mobile-back-button, .chat-back-button, [data-mobile-back]"
+    );
+
+    const chatMain = document.querySelector(
+        "#chatMain, .chat-main, .main-chat, .chat-container"
+    );
+
+    function setMobileMenu(open) {
+        if (!isMobile()) open = false;
+
+        toggleClass(sidebar, "mobile-open", open);
+        toggleClass(bodyElement(), "sidebar-open", open);
+    }
+
+    function openMobileChat() {
+        if (!isMobile()) return;
+
+        mobileChatOpen = true;
+
+        addClass(bodyElement(), "mobile-chat-open");
+        removeClass(sidebar, "mobile-open");
+        removeClass(bodyElement(), "sidebar-open");
+        addClass(chatMain, "mobile-active");
+    }
+
+    function closeMobileChat() {
+        if (!isMobile()) return;
+
+        mobileChatOpen = false;
+
+        removeClass(bodyElement(), "mobile-chat-open");
+        removeClass(chatMain, "mobile-active");
+
+        setMobileMenu(false);
+
+        currentChatUser = null;
+
+        if (channelName) channelName.textContent = "M4 CHAT";
+        if (channelTopic) channelTopic.textContent = "Chọn một người để bắt đầu chat";
+        if (privateUsername) privateUsername.textContent = "";
+        if (typingBox) typingBox.textContent = "";
+
+        clearMessages();
+
+        if (welcome) welcome.style.display = "";
+
+        document.querySelectorAll(".dm-user").forEach(element => {
+            element.classList.remove("active");
+        });
+    }
+
+    mobileMenuButton?.addEventListener("click", event => {
+        event.preventDefault();
+
+        if (!isMobile()) return;
+
+        const open = !sidebar?.classList.contains("mobile-open");
+        setMobileMenu(open);
+    });
+
+    mobileBackButton?.addEventListener("click", event => {
+        event.preventDefault();
+        closeMobileChat();
+    });
+
+    document.addEventListener("click", event => {
+        if (!isMobile()) return;
+
+        if (!sidebar || !sidebar.classList.contains("mobile-open")) return;
+
+        const target = event.target;
+
+        if (
+            sidebar.contains(target) ||
+            mobileMenuButton?.contains(target)
+        ) return;
+
+        setMobileMenu(false);
+    });
+
+    /* =====================================================
+       MOBILE VIEWPORT
+    ===================================================== */
+
+    function updateMobileViewport() {
+        if (!window.visualViewport) return;
+
+        const viewport = window.visualViewport;
+
+        rootElement().style.setProperty(
+            "--m4-viewport-height",
+            ${viewport.height}px
+        );
+
+        if (isMobile() && messageInput) {
+            requestAnimationFrame(() => {
+                if (document.activeElement === messageInput) {
+                    setTimeout(() => {
+                        try {
+                            messageInput.scrollIntoView({
+                                block: "nearest",
+                                inline: "nearest"
+                            });
+                        } catch {}
+                    }, 50);
+                }
+            });
+        }
+    }
+
+    window.visualViewport?.addEventListener("resize", updateMobileViewport);
+    window.visualViewport?.addEventListener("scroll", updateMobileViewport);
+
+    window.addEventListener("resize", () => {
+        updateMobileViewport();
+
+        if (!isMobile()) {
+            removeClass(bodyElement(), "mobile-chat-open");
+            removeClass(bodyElement(), "sidebar-open");
+            removeClass(sidebar, "mobile-open");
+            removeClass(chatMain, "mobile-active");
+            mobileChatOpen = false;
+        } else if (currentChatUser && mobileChatOpen) {
+            addClass(bodyElement(), "mobile-chat-open");
+            addClass(chatMain, "mobile-active");
+        }
+    });
+
+    updateMobileViewport();
+
+    /* =====================================================
+       LOADING
+    ===================================================== */
+
+    function showLoadingState() {
+        if (usernameText) usernameText.textContent = "Đang xác thực...";
+        if (accountUsername) accountUsername.textContent = "Đang xác thực...";
+        if (messageInput) messageInput.disabled = true;
+        if (sendButton) sendButton.disabled = true;
+    }
+
+    function showLoggedOut() {
+        if (usernameText) usernameText.textContent = "Chưa đăng nhập";
+        if (accountUsername) accountUsername.textContent = "Chưa đăng nhập";
+        if (messageInput) messageInput.disabled = true;
+        if (sendButton) sendButton.disabled = true;
+
+        if (socialPostText) socialPostText.disabled = true;
+        if (socialPostMedia) socialPostMedia.disabled = true;
+        if (publishPostButton) publishPostButton.disabled = true;
+
+        clearM4SocialAccount();
     }
 
     /* =====================================================
-       M4 SOCIAL - ACCOUNT UPDATE
+       CURRENT USER UI
     ===================================================== */
 
-    function refreshSocialAccount() {
+    function updateCurrentUserUI() {
+        if (!currentUser) return;
+
+        const username = currentUser.username || "User";
+        const avatar = avatarValue(currentUser);
+
+        if (usernameText) usernameText.textContent = username;
+        if (accountUsername) accountUsername.textContent = username;
+
+        setAvatarElement(userAvatar, avatar, username);
+        setAvatarElement(accountAvatar, avatar, username);
+        setAvatarElement(settingsAvatar, avatar, username);
+
         syncM4SocialAccount();
-        renderMySocialProfile();
+        updateSocialProfile();
     }
 
     /* =====================================================
-       API HELPERS
+       REQUEST JSON
     ===================================================== */
 
-    async function apiRequest(url, options = {}) {
+    async function requestJSON(url, options = {}) {
         const response = await fetch(url, {
             credentials: "include",
-            ...options,
-            headers: {
-                "Accept": "application/json",
-                ...(options.headers || {})
-            }
+            ...options
         });
 
-        const data = await response.json().catch(() => ({}));
+        let data = {};
+
+        try {
+            data = await response.json();
+        } catch {
+            data = {};
+        }
 
         if (!response.ok) {
             throw new Error(
-                data.message || "Yêu cầu không thành công."
+                data.error ||
+                data.message ||
+                HTTP ${response.status}
             );
         }
 
@@ -769,2426 +983,1405 @@ document.addEventListener("DOMContentLoaded", () => {
        AUTH
     ===================================================== */
 
-    async function checkCurrentUser() {
+    async function loadCurrentUser() {
         try {
-            const data = await apiRequest("/api/me");
+            const data = await requestJSON("/api/me", {
+                method: "GET"
+            });
 
-            currentUser = data.user || data;
-
-            if (!currentUser || !currentUser.username) {
-                currentUser = null;
-                return false;
+            if (
+                !data ||
+                !data.success ||
+                !data.user ||
+                !data.user.username
+            ) {
+                throw new Error("Bạn chưa đăng nhập.");
             }
 
+            currentUser = {
+                username: String(data.user.username),
+                avatar: data.user.avatar || getInitial(data.user.username)
+            };
+
+            updateCurrentUserUI();
+
+            if (socialPostText) socialPostText.disabled = false;
+            if (socialPostMedia) socialPostMedia.disabled = false;
+            if (publishPostButton) publishPostButton.disabled = false;
+
             return true;
-        } catch {
-            currentUser = null;
+
+        } catch (error) {
+            console.error("[AUTH]", error);
+
+            showLoggedOut();
+
+            setTimeout(() => {
+                window.location.replace("/login.html");
+            }, 500);
+
             return false;
         }
     }
 
-    function showLoggedInUI() {
+    /* =====================================================
+       SOCKET
+    ===================================================== */
+
+    function connectSocket() {
         if (!currentUser) return;
 
-        if (usernameText) {
-            usernameText.textContent = currentUser.username;
-        }
-
-        setAvatarElement(
-            userAvatar,
-            currentUser.avatar,
-            currentUser.username
-        );
-
-        setAvatarElement(
-            accountAvatar,
-            currentUser.avatar,
-            currentUser.username
-        );
-
-        if (accountUsername) {
-            accountUsername.textContent = currentUser.username;
-        }
-
-        refreshSocialAccount();
-
-        document.body.classList.add("logged-in");
-        document.body.classList.remove("logged-out");
-    }
-
-    function showLoggedOutUI() {
-        currentUser = null;
-
-        if (usernameText) {
-            usernameText.textContent = "Chưa đăng nhập";
-        }
-
-        clearM4SocialAccount();
-
-        document.body.classList.remove("logged-in");
-        document.body.classList.add("logged-out");
-    }
-
-    /* =====================================================
-       PLACEHOLDER
-       Phần tiếp theo tiếp tục các chức năng M4 Chat gốc.
-    ===================================================== */
-       /* =====================================================
-       M4 SOCIAL - PROFILE EDITOR
-       - Sửa tiểu sử
-       - Đổi ảnh bìa
-       - Xem trước ảnh bìa
-       - Lưu hồ sơ
-    ===================================================== */
-
-    let selectedCoverImage = "";
-    let profileEditorCreated = false;
-
-    function getSocialProfileContainer() {
-        return (
-            $("socialProfileView") ||
-            $("socialProfile") ||
-            document.querySelector("[data-social-panel='profile']")
-        );
-    }
-
-    function createProfileEditor() {
-        const container = getSocialProfileContainer();
-
-        if (!container || profileEditorCreated) return;
-
-        profileEditorCreated = true;
-
-        const editor = document.createElement("section");
-        editor.className = "m4-social-editor";
-        editor.id = "m4ProfileEditor";
-
-        editor.innerHTML = `
-            <div class="m4-editor-heading">
-                <h3>Chỉnh sửa trang cá nhân</h3>
-                <p>Cập nhật thông tin và ảnh bìa của bạn.</p>
-            </div>
-
-            <label for="m4ProfileBio">Tiểu sử</label>
-            <textarea
-                id="m4ProfileBio"
-                maxlength="500"
-                placeholder="Giới thiệu đôi chút về bạn..."
-            ></textarea>
-
-            <label for="m4CoverInput">Ảnh bìa</label>
-            <input
-                id="m4CoverInput"
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-            >
-
-            <div id="m4CoverPreview" class="m4-cover-preview">
-                <span>Chưa chọn ảnh bìa</span>
-            </div>
-
-            <div class="m4-editor-actions">
-                <button type="button" id="m4SaveProfile">
-                    Lưu thay đổi
-                </button>
-
-                <button type="button" id="m4CancelProfile">
-                    Hủy
-                </button>
-            </div>
-
-            <p id="m4ProfileMessage"></p>
-        `;
-
-        container.appendChild(editor);
-
-        const bioInput = $("m4ProfileBio");
-        const coverInput = $("m4CoverInput");
-        const preview = $("m4CoverPreview");
-        const saveButton = $("m4SaveProfile");
-        const cancelButton = $("m4CancelProfile");
-
-        if (bioInput) {
-            bioInput.value = currentUser?.bio || "";
-        }
-
-        function renderCoverPreview(image) {
-            if (!preview) return;
-
-            preview.innerHTML = "";
-
-            if (!image) {
-                preview.textContent = "Chưa chọn ảnh bìa";
-                return;
-            }
-
-            const img = document.createElement("img");
-            img.src = image;
-            img.alt = "Ảnh bìa xem trước";
-
-            preview.appendChild(img);
-        }
-
-        renderCoverPreview(currentUser?.cover || "");
-
-        coverInput?.addEventListener("change", () => {
-            const file = coverInput.files?.[0];
-
-            if (!file) return;
-
-            if (!file.type.startsWith("image/")) {
-                setMessage($("m4ProfileMessage"), "File không phải ảnh.");
-                coverInput.value = "";
-                return;
-            }
-
-            if (file.size > 7 * 1024 * 1024) {
-                setMessage(
-                    $("m4ProfileMessage"),
-                    "Ảnh bìa tối đa 7MB."
-                );
-
-                coverInput.value = "";
-                return;
-            }
-
-            const reader = new FileReader();
-
-            reader.onload = () => {
-                selectedCoverImage = String(reader.result || "");
-
-                renderCoverPreview(selectedCoverImage);
-
-                setMessage(
-                    $("m4ProfileMessage"),
-                    "Đã chọn ảnh bìa. Hãy nhấn Lưu thay đổi."
-                );
-            };
-
-            reader.onerror = () => {
-                setMessage($("m4ProfileMessage"), "Không đọc được ảnh.");
-            };
-
-            reader.readAsDataURL(file);
-        });
-
-        saveButton?.addEventListener("click", saveSocialProfile);
-
-        cancelButton?.addEventListener("click", () => {
-            if (bioInput) {
-                bioInput.value = currentUser?.bio || "";
-            }
-
-            selectedCoverImage = "";
-            if (coverInput) coverInput.value = "";
-
-            renderCoverPreview(currentUser?.cover || "");
-
-            setMessage($("m4ProfileMessage"), "Đã hủy thay đổi.");
-        });
-    }
-
-    async function saveSocialProfile() {
-        if (!currentUser) {
-            setMessage($("m4ProfileMessage"), "Bạn chưa đăng nhập.");
+        if (typeof io !== "function") {
+            console.error("[SOCKET] Socket.IO chưa được tải.");
             return;
         }
 
-        const bio = String($("m4ProfileBio")?.value || "").trim();
-
-        const saveButton = $("m4SaveProfile");
-
-        if (saveButton) {
-            saveButton.disabled = true;
-            saveButton.textContent = "Đang lưu...";
+        if (socket) {
+            try {
+                socket.disconnect();
+            } catch {}
+            socket = null;
         }
 
-        try {
-            const response = await fetch("/api/profile", {
-                method: "PUT",
-                credentials: "include",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Accept": "application/json"
-                },
-                body: JSON.stringify({
-                    bio,
-                    cover: selectedCoverImage || currentUser.cover || ""
-                })
+        socket = io({
+            transports: ["websocket", "polling"],
+            withCredentials: true
+        });
+
+        socket.on("connect", () => {
+            console.log("[SOCKET] Connected:", socket.id);
+
+            socket.emit("user_online", {
+                username: currentUser.username,
+                avatar: currentUser.avatar
             });
 
-            const data = await response.json().catch(() => ({}));
+            loadFriends();
+            loadFriendRequests();
+            loadSocialFeed();
 
-            if (!response.ok) {
-                throw new Error(
-                    data.message || "Không thể lưu hồ sơ."
-                );
-            }
+            if (currentChatUser) requestHistory();
+        });
 
-            const updatedUser = data.user || data.profile || {};
+        socket.on("connect_error", error => {
+            console.error("[SOCKET] Connection error:", error);
+        });
+
+        socket.on("disconnect", reason => {
+            console.log("[SOCKET] Disconnected:", reason);
+        });
+
+        socket.on("current_user", user => {
+            if (!user) return;
 
             currentUser = {
                 ...currentUser,
-                ...updatedUser,
-                bio: updatedUser.bio ?? bio,
-                cover: updatedUser.cover ??
-                    selectedCoverImage ??
-                    currentUser.cover
+                ...user
             };
-
-            selectedCoverImage = "";
-
-            refreshSocialAccount();
-
-            const coverInput = $("m4CoverInput");
-            if (coverInput) coverInput.value = "";
-
-            setMessage(
-                $("m4ProfileMessage"),
-                "Đã lưu hồ sơ thành công."
-            );
-
-        } catch (error) {
-            setMessage(
-                $("m4ProfileMessage"),
-                error.message || "Lỗi lưu hồ sơ."
-            );
-        } finally {
-            if (saveButton) {
-                saveButton.disabled = false;
-                saveButton.textContent = "Lưu thay đổi";
-            }
-        }
-    }
-
-    /* =====================================================
-       M4 SOCIAL - SHOW COVER
-    ===================================================== */
-
-    function renderProfileCover(cover) {
-        const coverElement =
-            $("socialProfileCover") ||
-            $("profileCover") ||
-            document.querySelector(".social-profile-cover");
-
-        if (!coverElement) return;
-
-        coverElement.style.backgroundImage = cover
-            ? `url("${String(cover).replace(/["\\]/g, "")}")`
-            : "none";
-    }
-
-    const oldRenderMySocialProfile = renderMySocialProfile;
-
-    renderMySocialProfile = function () {
-        oldRenderMySocialProfile();
-
-        if (!currentUser) return;
-
-        renderProfileCover(currentUser.cover || "");
-
-        createProfileEditor();
-
-        const bioInput = $("m4ProfileBio");
-
-        if (bioInput && document.activeElement !== bioInput) {
-            bioInput.value = currentUser.bio || "";
-        }
-    };
-
-    /* =====================================================
-       M4 SOCIAL - PROFILE SEARCH
-       Tìm hồ sơ người dùng
-    ===================================================== */
-
-    function createProfileSearch() {
-        const container = getSocialProfileContainer();
-
-        if (!container || $("m4ProfileSearch")) return;
-
-        const searchBox = document.createElement("section");
-        searchBox.className = "m4-social-tools";
-        searchBox.id = "m4ProfileSearch";
-
-        searchBox.innerHTML = `
-            <h3>Tìm kiếm trang cá nhân</h3>
-
-            <div class="m4-social-search-row">
-                <input
-                    id="m4SearchUsername"
-                    type="text"
-                    placeholder="Nhập tên người dùng..."
-                    maxlength="30"
-                >
-
-                <button type="button" id="m4SearchProfileButton">
-                    Tìm
-                </button>
-            </div>
-
-            <div id="m4SearchProfileResult"></div>
-        `;
-
-        container.prepend(searchBox);
-
-        $("m4SearchProfileButton")?.addEventListener("click", searchSocialProfile);
-
-        $("m4SearchUsername")?.addEventListener("keydown", event => {
-            if (event.key === "Enter") {
-                searchSocialProfile();
-            }
-        });
-    }
-
-    async function searchSocialProfile() {
-        const username = String(
-            $("m4SearchUsername")?.value || ""
-        ).trim();
-
-        const result = $("m4SearchProfileResult");
-
-        if (!username) {
-            if (result) result.textContent = "Hãy nhập tên người dùng.";
-            return;
-        }
-
-        if (result) result.textContent = "Đang tìm kiếm...";
-
-        try {
-            const data = await apiRequest(
-                `/api/profile/${encodeURIComponent(username)}`
-            );
-
-            const profile = data.profile || data.user;
-
-            if (!profile) {
-                throw new Error("Không tìm thấy hồ sơ.");
-            }
-
-            renderSearchedProfile(profile, result);
-
-        } catch (error) {
-            if (result) {
-                result.textContent =
-                    error.message || "Không tìm thấy người dùng.";
-            }
-        }
-    }
-
-    function renderSearchedProfile(profile, target) {
-        if (!target) return;
-
-        target.innerHTML = "";
-
-        const card = document.createElement("div");
-        card.className = "m4-profile-result-card";
-
-        const avatar = document.createElement("div");
-        avatar.className = "m4-profile-result-avatar";
-        avatar.innerHTML = renderAvatar(
-            profile.avatar,
-            profile.username
-        );
-
-        const name = document.createElement("h4");
-        name.textContent = profile.username || "Người dùng";
-
-        const bio = document.createElement("p");
-        bio.textContent = profile.bio || "Chưa có tiểu sử.";
-
-        card.appendChild(avatar);
-        card.appendChild(name);
-        card.appendChild(bio);
-
-        if (profile.cover) {
-            const cover = document.createElement("img");
-            cover.className = "m4-profile-result-cover";
-            cover.src = profile.cover;
-            cover.alt = "Ảnh bìa";
-            card.prepend(cover);
-        }
-
-        target.appendChild(card);
-    }
-
-    /* =====================================================
-       M4 SOCIAL - GROUP SYSTEM
-       - Tạo nhóm
-       - Nhóm công khai / riêng tư
-       - Danh sách nhóm
-       - Xem nhóm
-       - Tham gia / rời nhóm
-    ===================================================== */
-
-    let socialGroups = [];
-
-    function getGroupsContainer() {
-        return (
-            $("socialGroupsView") ||
-            $("socialGroups") ||
-            document.querySelector("[data-social-panel='groups']")
-        );
-    }
-
-    function createGroupInterface() {
-        const container = getGroupsContainer();
-
-        if (!container || $("m4GroupTools")) return;
-
-        const tools = document.createElement("section");
-        tools.className = "m4-social-tools";
-        tools.id = "m4GroupTools";
-
-        tools.innerHTML = `
-            <div class="m4-editor-heading">
-                <h3>Nhóm cộng đồng</h3>
-                <p>Tạo nhóm hoặc khám phá các nhóm khác.</p>
-            </div>
-
-            <div class="m4-group-create">
-                <input
-                    id="m4GroupName"
-                    type="text"
-                    maxlength="60"
-                    placeholder="Tên nhóm..."
-                >
-
-                <textarea
-                    id="m4GroupDescription"
-                    maxlength="500"
-                    placeholder="Mô tả nhóm..."
-                ></textarea>
-
-                <label for="m4GroupPrivacy">Quyền riêng tư</label>
-
-                <select id="m4GroupPrivacy">
-                    <option value="public">Công khai</option>
-                    <option value="private">Riêng tư</option>
-                </select>
-
-                <button type="button" id="m4CreateGroupButton">
-                    Tạo nhóm
-                </button>
-
-                <p id="m4GroupMessage"></p>
-            </div>
-
-            <div class="m4-group-list-heading">
-                <h3>Khám phá nhóm</h3>
-
-                <button type="button" id="m4ReloadGroups">
-                    Làm mới
-                </button>
-            </div>
-
-            <div id="m4GroupsList"></div>
-
-            <div id="m4GroupDetail"></div>
-        `;
-
-        container.prepend(tools);
-
-        $("m4CreateGroupButton")?.addEventListener(
-            "click",
-            createSocialGroup
-        );
-
-        $("m4ReloadGroups")?.addEventListener(
-            "click",
-            loadSocialGroups
-        );
-
-        loadSocialGroups();
-    }
-
-    /* =====================================================
-       CREATE GROUP
-    ===================================================== */
-
-    async function createSocialGroup() {
-        if (!currentUser) {
-            setMessage($("m4GroupMessage"), "Bạn cần đăng nhập.");
-            return;
-        }
-
-        const name = String(
-            $("m4GroupName")?.value || ""
-        ).trim();
-
-        const description = String(
-            $("m4GroupDescription")?.value || ""
-        ).trim();
-
-        const privacy = String(
-            $("m4GroupPrivacy")?.value || "public"
-        );
-
-        if (name.length < 3) {
-            setMessage(
-                $("m4GroupMessage"),
-                "Tên nhóm cần có ít nhất 3 ký tự."
-            );
-            return;
-        }
-
-        if (name.length > 60 || description.length > 500) {
-            setMessage(
-                $("m4GroupMessage"),
-                "Tên hoặc mô tả nhóm quá dài."
-            );
-            return;
-        }
-
-        const button = $("m4CreateGroupButton");
-
-        if (button) {
-            button.disabled = true;
-            button.textContent = "Đang tạo...";
-        }
-
-        try {
-            const data = await apiRequest("/api/groups", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    name,
-                    description,
-                    privacy
-                })
-            });
-
-            if ($("m4GroupName")) $("m4GroupName").value = "";
-            if ($("m4GroupDescription")) {
-                $("m4GroupDescription").value = "";
-            }
-
-            setMessage(
-                $("m4GroupMessage"),
-                data.message || "Tạo nhóm thành công."
-            );
-
-            await loadSocialGroups();
-
-        } catch (error) {
-            setMessage(
-                $("m4GroupMessage"),
-                error.message || "Không thể tạo nhóm."
-            );
-        } finally {
-            if (button) {
-                button.disabled = false;
-                button.textContent = "Tạo nhóm";
-            }
-        }
-    }
-
-    /* =====================================================
-       LOAD GROUPS
-    ===================================================== */
-
-    async function loadSocialGroups() {
-        const list = $("m4GroupsList");
-
-        if (!list) return;
-
-        list.textContent = "Đang tải danh sách nhóm...";
-
-        try {
-            const data = await apiRequest("/api/groups");
-
-            socialGroups = Array.isArray(data.groups)
-                ? data.groups
-                : [];
-
-            renderSocialGroups();
-
-        } catch (error) {
-            list.textContent =
-                error.message || "Không thể tải danh sách nhóm.";
-        }
-    }
-
-    function renderSocialGroups() {
-        const list = $("m4GroupsList");
-
-        if (!list) return;
-
-        list.innerHTML = "";
-
-        if (!socialGroups.length) {
-            list.textContent = "Chưa có nhóm nào.";
-            return;
-        }
-
-        socialGroups.forEach(group => {
-            const card = document.createElement("article");
-            card.className = "m4-group-card";
-
-            const name = document.createElement("h4");
-            name.textContent = group.name || "Nhóm chưa đặt tên";
-
-            const description = document.createElement("p");
-            description.textContent =
-                group.description || "Chưa có mô tả.";
-
-            const privacy = document.createElement("small");
-            privacy.textContent =
-                group.privacy === "private"
-                    ? "Nhóm riêng tư"
-                    : "Nhóm công khai";
-
-            const members = document.createElement("small");
-            members.textContent =
-                `Thành viên: ${Number(group.memberCount || 0)}`;
-
-            const openButton = document.createElement("button");
-            openButton.type = "button";
-            openButton.textContent = "Xem nhóm";
-
-            openButton.addEventListener("click", () => {
-                openSocialGroup(group.id);
-            });
-
-            card.appendChild(name);
-            card.appendChild(description);
-            card.appendChild(privacy);
-            card.appendChild(members);
-            card.appendChild(openButton);
-
-            list.appendChild(card);
-        });
-    }
-
-    /* =====================================================
-       GROUP DETAIL
-    ===================================================== */
-
-    async function openSocialGroup(groupId) {
-        const detail = $("m4GroupDetail");
-
-        if (!detail) return;
-
-        detail.textContent = "Đang tải nhóm...";
-
-        try {
-            const data = await apiRequest(
-                `/api/groups/${encodeURIComponent(groupId)}`
-            );
-
-            const group = data.group || data;
-
-            renderSocialGroupDetail(group);
-
-        } catch (error) {
-            detail.textContent =
-                error.message || "Không thể mở nhóm.";
-        }
-    }
-
-    function renderSocialGroupDetail(group) {
-        const detail = $("m4GroupDetail");
-
-        if (!detail || !group) return;
-
-        detail.innerHTML = "";
-
-        const card = document.createElement("section");
-        card.className = "m4-group-detail-card";
-
-        const title = document.createElement("h3");
-        title.textContent = group.name || "Nhóm";
-
-        const description = document.createElement("p");
-        description.textContent =
-            group.description || "Chưa có mô tả.";
-
-        const privacy = document.createElement("small");
-        privacy.textContent =
-            group.privacy === "private"
-                ? "Riêng tư"
-                : "Công khai";
-
-        const button = document.createElement("button");
-        button.type = "button";
-
-        button.textContent = group.isMember
-            ? "Rời nhóm"
-            : group.privacy === "private"
-                ? "Gửi yêu cầu tham gia"
-                : "Tham gia nhóm";
-
-        button.addEventListener("click", async () => {
-            await toggleSocialGroupMembership(
-                group.id,
-                !!group.isMember
-            );
-        });
-
-        card.appendChild(title);
-        card.appendChild(description);
-        card.appendChild(privacy);
-        card.appendChild(button);
-
-        detail.appendChild(card);
-    }
-
-    /* =====================================================
-       JOIN / LEAVE GROUP
-    ===================================================== */
-
-    async function toggleSocialGroupMembership(groupId, isMember) {
-        try {
-            const action = isMember ? "leave" : "join";
-
-            const data = await apiRequest(
-                `/api/groups/${encodeURIComponent(groupId)}/${action}`,
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({})
-                }
-            );
-
-            setMessage(
-                $("m4GroupMessage"),
-                data.message || (
-                    isMember
-                        ? "Đã rời nhóm."
-                        : "Đã gửi yêu cầu tham gia nhóm."
-                )
-            );
-
-            await loadSocialGroups();
-            await openSocialGroup(groupId);
-
-        } catch (error) {
-            setMessage(
-                $("m4GroupMessage"),
-                error.message || "Không thể thực hiện thao tác."
-            );
-        }
-    }
-
-    /* =====================================================
-       INITIALIZE SOCIAL EXTENSIONS
-    ===================================================== */
-
-    function initializeM4SocialExtensions() {
-        if (!currentUser) return;
-
-        createProfileSearch();
-        createProfileEditor();
-        createGroupInterface();
-
-        renderMySocialProfile();
-        loadSocialFeed();
-    }
-       /* =====================================================
-       M4 SOCIAL - PROFILE EDITOR
-       - Sửa tiểu sử
-       - Đổi ảnh bìa
-       - Xem trước ảnh bìa
-       - Lưu hồ sơ
-    ===================================================== */
-
-    let selectedCoverImage = "";
-
-    function getProfileContainer() {
-        return (
-            $("socialProfileView") ||
-            $("socialProfile") ||
-            socialProfilePosts?.parentElement
-        );
-    }
-
-    function renderCoverImage(cover) {
-        const element =
-            $("socialProfileCover") ||
-            $("profileCover") ||
-            document.querySelector(".social-profile-cover");
-
-        if (!element) return;
-
-        element.style.backgroundImage = cover
-            ? `url("${String(cover).replace(/["\\]/g, "")}")`
-            : "none";
-    }
-
-    function createProfileEditor() {
-        const container = getProfileContainer();
-
-        if (!container || $("m4ProfileEditor")) return;
-
-        const editor = document.createElement("section");
-
-        editor.id = "m4ProfileEditor";
-        editor.className = "m4-social-editor";
-
-        editor.innerHTML = `
-            <h3>Chỉnh sửa trang cá nhân</h3>
-
-            <label for="m4ProfileBio">Tiểu sử</label>
-
-            <textarea
-                id="m4ProfileBio"
-                maxlength="500"
-                placeholder="Giới thiệu về bạn..."
-            ></textarea>
-
-            <label for="m4CoverInput">Ảnh bìa</label>
-
-            <input
-                id="m4CoverInput"
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-            >
-
-            <div id="m4CoverPreview" class="m4-cover-preview">
-                Chưa chọn ảnh bìa
-            </div>
-
-            <div class="m4-editor-actions">
-                <button type="button" id="m4SaveProfile">
-                    Lưu thay đổi
-                </button>
-
-                <button type="button" id="m4CancelProfile">
-                    Hủy
-                </button>
-            </div>
-
-            <p id="m4ProfileMessage"></p>
-        `;
-
-        container.appendChild(editor);
-
-        const bioInput = $("m4ProfileBio");
-        const coverInput = $("m4CoverInput");
-        const preview = $("m4CoverPreview");
-
-        if (bioInput) {
-            bioInput.value = currentUser?.bio || "";
-        }
-
-        function updatePreview(image) {
-            if (!preview) return;
-
-            preview.innerHTML = "";
-
-            if (!image) {
-                preview.textContent = "Chưa chọn ảnh bìa";
-                return;
-            }
-
-            const img = document.createElement("img");
-
-            img.src = image;
-            img.alt = "Ảnh bìa xem trước";
-
-            preview.appendChild(img);
-        }
-
-        updatePreview(currentUser?.cover || "");
-
-        coverInput?.addEventListener("change", () => {
-            const file = coverInput.files?.[0];
-
-            if (!file) return;
-
-            if (!file.type.startsWith("image/")) {
-                setMessage(
-                    $("m4ProfileMessage"),
-                    "File không phải ảnh."
-                );
-
-                coverInput.value = "";
-                return;
-            }
-
-            if (file.size > 5 * 1024 * 1024) {
-                setMessage(
-                    $("m4ProfileMessage"),
-                    "Ảnh bìa tối đa 5MB."
-                );
-
-                coverInput.value = "";
-                return;
-            }
-
-            const reader = new FileReader();
-
-            reader.onload = () => {
-                selectedCoverImage = String(reader.result || "");
-
-                updatePreview(selectedCoverImage);
-
-                setMessage(
-                    $("m4ProfileMessage"),
-                    "Đã chọn ảnh bìa. Nhấn Lưu thay đổi để lưu."
-                );
-            };
-
-            reader.onerror = () => {
-                setMessage(
-                    $("m4ProfileMessage"),
-                    "Không thể đọc ảnh."
-                );
-            };
-
-            reader.readAsDataURL(file);
-        });
-
-        $("m4SaveProfile")?.addEventListener(
-            "click",
-            saveSocialProfile
-        );
-
-        $("m4CancelProfile")?.addEventListener("click", () => {
-            if (bioInput) {
-                bioInput.value = currentUser?.bio || "";
-            }
-
-            selectedCoverImage = "";
-
-            if (coverInput) coverInput.value = "";
-
-            updatePreview(currentUser?.cover || "");
-
-            setMessage(
-                $("m4ProfileMessage"),
-                "Đã hủy thay đổi."
-            );
-        });
-    }
-
-    async function saveSocialProfile() {
-        if (!currentUser) {
-            setMessage(
-                $("m4ProfileMessage"),
-                "Bạn cần đăng nhập."
-            );
-            return;
-        }
-
-        const bio = String(
-            $("m4ProfileBio")?.value || ""
-        ).trim();
-
-        if (bio.length > 500) {
-            setMessage(
-                $("m4ProfileMessage"),
-                "Tiểu sử tối đa 500 ký tự."
-            );
-            return;
-        }
-
-        const button = $("m4SaveProfile");
-
-        if (button) {
-            button.disabled = true;
-            button.textContent = "Đang lưu...";
-        }
-
-        try {
-            const data = await requestJSON("/api/profile", {
-                method: "PUT",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    bio,
-                    cover: selectedCoverImage || currentUser.cover || ""
-                })
-            });
-
-            const updated = data.user || data.profile || {};
-
-            currentUser = {
-                ...currentUser,
-                ...updated,
-                bio: updated.bio ?? bio,
-                cover: updated.cover ??
-                    selectedCoverImage ??
-                    currentUser.cover ??
-                    ""
-            };
-
-            selectedCoverImage = "";
 
             updateCurrentUserUI();
-            renderCoverImage(currentUser.cover);
+        });
 
-            const coverInput = $("m4CoverInput");
+        /* SOCIAL EVENTS */
 
-            if (coverInput) coverInput.value = "";
+        socket.on("new_post", post => {
+            if (!post || !post.id) return;
 
-            setMessage(
-                $("m4ProfileMessage"),
-                data.message || "Đã lưu hồ sơ thành công."
+            const exists = socialPosts.some(
+                item => String(item.id) === String(post.id)
             );
 
-        } catch (error) {
-            setMessage(
-                $("m4ProfileMessage"),
-                error.message || "Không thể lưu hồ sơ."
+            if (!exists) {
+                post.mine = normalize(post.username) ===
+                    normalize(currentUser?.username);
+
+                socialPosts.unshift(post);
+                renderSocialFeed();
+                renderOwnProfilePosts();
+            }
+        });
+
+        socket.on("post_deleted", data => {
+            if (!data?.id) return;
+
+            socialPosts = socialPosts.filter(
+                post => String(post.id) !== String(data.id)
             );
-        } finally {
-            if (button) {
-                button.disabled = false;
-                button.textContent = "Lưu thay đổi";
+
+            renderSocialFeed();
+            renderOwnProfilePosts();
+        });
+
+        /* PRIVATE MESSAGE */
+
+        socket.on("private_message", message => {
+            if (!message || !currentUser || !currentChatUser) return;
+
+            const sender = message.username || message.from || "";
+            const receiver = message.to || "";
+
+            const senderIsCurrentChat =
+                normalize(sender) === normalize(currentChatUser.username);
+
+            const messageIsMine =
+                normalize(sender) === normalize(currentUser.username);
+
+            const receiverIsCurrentChat =
+                normalize(receiver) === normalize(currentChatUser.username);
+
+            const belongsToCurrentChat =
+                senderIsCurrentChat ||
+                (messageIsMine && receiverIsCurrentChat);
+
+            if (!belongsToCurrentChat) return;
+
+            appendMessage(message);
+            scrollMessages();
+
+            if (!messageIsMine) playMessageSound();
+        });
+
+        /* MESSAGE SAVED */
+
+        socket.on("message_saved", data => {
+            if (!data?.message || !currentUser || !currentChatUser) return;
+
+            const message = data.message;
+            const sender = message.username || message.from || "";
+            const receiver = message.to || data.to || "";
+
+            const mine =
+                normalize(sender) === normalize(currentUser.username);
+
+            const incoming =
+                normalize(sender) === normalize(currentChatUser.username);
+
+            const outgoingToCurrent =
+                mine && normalize(receiver) === normalize(currentChatUser.username);
+
+            if (!incoming && !outgoingToCurrent) return;
+
+            const id = String(message.id || "");
+
+            if (id && messages) {
+                const existing = messages.querySelector(
+                    [data-message-id="${CSS.escape(id)}"]
+                );
+
+                if (existing) return;
             }
-        }
-    }
 
-    /* =====================================================
-       M4 SOCIAL - SEARCH PROFILE
-    ===================================================== */
+            appendMessage(message);
+            scrollMessages();
+        });
 
-    function createSocialProfileSearch() {
-        const container = getProfileContainer();
+        /* HISTORY */
 
-        if (!container || $("m4ProfileSearch")) return;
+        socket.on("message_history", data => {
+            if (!data) return;
 
-        const searchBox = document.createElement("section");
+            if (
+                !currentChatUser ||
+                normalize(data.username) !== normalize(currentChatUser.username)
+            ) return;
 
-        searchBox.id = "m4ProfileSearch";
-        searchBox.className = "m4-social-tools";
+            renderHistory(
+                Array.isArray(data.messages) ? data.messages : []
+            );
+        });
 
-        searchBox.innerHTML = `
-            <h3>Tìm kiếm người dùng</h3>
+        socket.on("message_error", data => {
+            alert(data?.error || "Không thể gửi tin nhắn.");
+        });
 
-            <div class="m4-social-search-row">
-                <input
-                    id="m4SearchUsername"
-                    type="text"
-                    maxlength="30"
-                    placeholder="Nhập username..."
-                >
+        /* TYPING */
 
-                <button
-                    type="button"
-                    id="m4SearchProfileButton"
-                >
-                    Tìm kiếm
-                </button>
-            </div>
+        socket.on("typing", data => {
+            if (!data || !typingBox || !currentChatUser) return;
 
-            <div id="m4SearchProfileResult"></div>
-        `;
+            if (
+                normalize(data.username) !==
+                normalize(currentChatUser.username)
+            ) return;
 
-        container.prepend(searchBox);
+            typingBox.textContent = data.stopped
+                ? ""
+                : ${data.username} đang nhập...;
+        });
 
-        $("m4SearchProfileButton")?.addEventListener(
-            "click",
-            searchSocialProfile
-        );
+        /* USER STATUS */
 
-        $("m4SearchUsername")?.addEventListener("keydown", event => {
-            if (event.key === "Enter") {
-                searchSocialProfile();
+        socket.on("user_status", data => {
+            if (!data) return;
+
+            updatePresence(data.username, data.online);
+
+            if (
+                currentChatUser &&
+                normalize(currentChatUser.username) === normalize(data.username)
+            ) {
+                currentChatUser.online = !!data.online;
+                updateChatHeader();
+                updateProfile();
             }
+
+            renderFriends();
+        });
+
+        /* FRIEND REQUEST */
+
+        socket.on("friend_request", () => {
+            loadFriendRequests();
+            playMessageSound();
+        });
+
+        socket.on("friend_request_sent", data => {
+            setMessage(friendMessage, data?.message || "Đã gửi lời mời.");
+
+            if (friendUsername) friendUsername.value = "";
+
+            loadFriendRequests();
+        });
+
+        socket.on("friend_request_error", data => {
+            setMessage(friendMessage, data?.error || "Không thể gửi lời mời.");
+        });
+
+        socket.on("friend_request_accepted", () => {
+            loadFriends();
+            loadFriendRequests();
+            setMessage(friendMessage, "Đã trở thành bạn bè.");
+        });
+
+        socket.on("friend_request_rejected", () => {
+            loadFriendRequests();
+        });
+
+        /* USER AVATAR */
+
+        socket.on("user_avatar", data => {
+            if (!data) return;
+
+            updateUserAvatar(data.username, data.avatar);
+
+            if (
+                currentChatUser &&
+                normalize(currentChatUser.username) === normalize(data.username)
+            ) {
+                currentChatUser.avatar = data.avatar;
+                updateChatHeader();
+                updateProfile();
+            }
+
+            if (
+                currentUser &&
+                normalize(currentUser.username) === normalize(data.username)
+            ) {
+                currentUser.avatar = data.avatar;
+                updateCurrentUserUI();
+            }
+        });
+
+        /* USERNAME CHANGED */
+
+        socket.on("username_changed", data => {
+            if (!data || !data.username) return;
+
+            const oldUsername = data.oldUsername || currentUser.username;
+
+            currentUser.username = data.username;
+
+            updateCurrentUserUI();
+
+            if (
+                currentChatUser &&
+                normalize(currentChatUser.username) === normalize(oldUsername)
+            ) {
+                currentChatUser.username = data.username;
+                updateChatHeader();
+                updateProfile();
+            }
+
+            loadFriends();
+            loadFriendRequests();
+
+            setMessage(usernameMessage, "Đổi username thành công.");
+        });
+
+        socket.on("username_change_error", data => {
+            setMessage(usernameMessage, data?.error || "Không thể đổi username.");
+        });
+
+        /* AVATAR UPDATED */
+
+        socket.on("avatar_updated", data => {
+            if (!data) return;
+
+            if (data.avatar) currentUser.avatar = data.avatar;
+
+            updateCurrentUserUI();
+            updateUserAvatar(currentUser.username, currentUser.avatar);
+        });
+
+        socket.on("avatar_error", data => {
+            alert(data?.error || "Không thể đổi avatar.");
         });
     }
 
-    async function searchSocialProfile() {
-        const username = String(
-            $("m4SearchUsername")?.value || ""
-        ).trim();
+    /* =====================================================
+       FRIENDS
+    ===================================================== */
 
-        const result = $("m4SearchProfileResult");
-
-        if (!username) {
-            if (result) result.textContent = "Hãy nhập username.";
-            return;
-        }
-
-        if (result) result.textContent = "Đang tìm kiếm...";
+    async function loadFriends() {
+        if (!currentUser) return;
 
         try {
             const data = await requestJSON(
-                `/api/profile/${encodeURIComponent(username)}`
+                /api/friends/${encodeURIComponent(currentUser.username)}
             );
 
-            const profile = data.profile || data.user;
-
-            if (!profile) {
-                throw new Error("Không tìm thấy hồ sơ.");
-            }
-
-            result.innerHTML = "";
-
-            const card = document.createElement("article");
-            card.className = "m4-profile-result-card";
-
-            if (profile.cover) {
-                const cover = document.createElement("img");
-
-                cover.src = profile.cover;
-                cover.alt = "Ảnh bìa";
-                cover.className = "m4-profile-result-cover";
-
-                card.appendChild(cover);
-            }
-
-            const avatar = document.createElement("div");
-
-            avatar.className = "m4-profile-result-avatar";
-            avatar.innerHTML = renderAvatar(
-                profile.avatar,
-                profile.username
-            );
-
-            const name = document.createElement("h4");
-            name.textContent = profile.username || "Người dùng";
-
-            const bio = document.createElement("p");
-            bio.textContent = profile.bio || "Chưa có tiểu sử.";
-
-            card.appendChild(avatar);
-            card.appendChild(name);
-            card.appendChild(bio);
-
-            result.appendChild(card);
+            friends = Array.isArray(data.friends) ? data.friends : [];
+            renderFriends();
 
         } catch (error) {
-            if (result) {
-                result.textContent =
-                    error.message || "Không tìm thấy người dùng.";
-            }
+            console.error("[FRIENDS]", error);
         }
     }
 
-    /* =====================================================
-       M4 SOCIAL - GROUP SYSTEM
-       - Tạo nhóm
-       - Công khai / riêng tư
-       - Danh sách nhóm
-       - Xem nhóm
-       - Tham gia / rời nhóm
-    ===================================================== */
+    function renderFriends() {
+        if (!friendsList) return;
 
-    let socialGroups = [];
+        friendsList.innerHTML = "";
 
-    function getGroupContainer() {
-        return (
-            $("socialGroupsView") ||
-            $("socialGroups") ||
-            document.querySelector('[data-social-panel="groups"]')
-        );
+        const search = normalize(friendSearch?.value);
+
+        const filtered = friends.filter(user => {
+            if (!search) return true;
+            return normalize(user.username).includes(search);
+        });
+
+        if (!filtered.length) {
+            friendsList.innerHTML = `
+                <div class="empty-friends">
+                    ${friends.length ? "Không tìm thấy bạn." : "Chưa có bạn bè."}
+                </div>
+            `;
+            return;
+        }
+
+        filtered.forEach(user => {
+            friendsList.appendChild(createFriendElement(user));
+        });
     }
 
-    function createSocialGroupInterface() {
-        const container = getGroupContainer();
+    function createFriendElement(user) {
+        const button = document.createElement("button");
 
-        if (!container || $("m4GroupTools")) return;
+        button.type = "button";
+        button.className = "dm-user";
+        button.dataset.user = user.username;
 
-        const section = document.createElement("section");
+        button.innerHTML = `
+            <span class="dm-avatar">
+                ${renderAvatar(user.avatar, user.username)}
+                <i class="presence ${user.online ? "online" : ""}"></i>
+            </span>
 
-        section.id = "m4GroupTools";
-        section.className = "m4-social-tools";
-
-        section.innerHTML = `
-            <h3>Tạo nhóm cộng đồng</h3>
-
-            <input
-                id="m4GroupName"
-                type="text"
-                maxlength="60"
-                placeholder="Tên nhóm..."
-            >
-
-            <textarea
-                id="m4GroupDescription"
-                maxlength="500"
-                placeholder="Mô tả nhóm..."
-            ></textarea>
-
-            <label for="m4GroupPrivacy">
-                Quyền riêng tư
-            </label>
-
-            <select id="m4GroupPrivacy">
-                <option value="public">Công khai</option>
-                <option value="private">Riêng tư</option>
-            </select>
-
-            <button
-                type="button"
-                id="m4CreateGroupButton"
-            >
-                Tạo nhóm
-            </button>
-
-            <p id="m4GroupMessage"></p>
-
-            <div class="m4-group-list-heading">
-                <h3>Khám phá nhóm</h3>
-
-                <button
-                    type="button"
-                    id="m4ReloadGroups"
-                >
-                    Làm mới
-                </button>
-            </div>
-
-            <div id="m4GroupsList"></div>
-
-            <div id="m4GroupDetail"></div>
+            <span class="dm-user-info">
+                <strong>${escapeHTML(user.username)}</strong>
+                <small>${user.online ? "Đang hoạt động" : "Offline"}</small>
+            </span>
         `;
 
-        container.prepend(section);
+        button.addEventListener("click", () => {
+            openChat(user);
+            setMobileMenu(false);
+        });
 
-        $("m4CreateGroupButton")?.addEventListener(
-            "click",
-            createSocialGroup
-        );
-
-        $("m4ReloadGroups")?.addEventListener(
-            "click",
-            loadSocialGroups
-        );
-
-        loadSocialGroups();
+        return button;
     }
 
     /* =====================================================
-       CREATE GROUP
+       FRIEND REQUESTS
     ===================================================== */
 
-    async function createSocialGroup() {
-        if (!currentUser) {
-            setMessage(
-                $("m4GroupMessage"),
-                "Bạn cần đăng nhập."
-            );
-            return;
-        }
-
-        const name = String(
-            $("m4GroupName")?.value || ""
-        ).trim();
-
-        const description = String(
-            $("m4GroupDescription")?.value || ""
-        ).trim();
-
-        const privacy = String(
-            $("m4GroupPrivacy")?.value || "public"
-        );
-
-        if (name.length < 3 || name.length > 60) {
-            setMessage(
-                $("m4GroupMessage"),
-                "Tên nhóm phải từ 3 đến 60 ký tự."
-            );
-            return;
-        }
-
-        if (description.length > 500) {
-            setMessage(
-                $("m4GroupMessage"),
-                "Mô tả nhóm tối đa 500 ký tự."
-            );
-            return;
-        }
-
-        const button = $("m4CreateGroupButton");
-
-        if (button) {
-            button.disabled = true;
-            button.textContent = "Đang tạo...";
-        }
+    async function loadFriendRequests() {
+        if (!currentUser) return;
 
         try {
-            const data = await requestJSON("/api/groups", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    name,
-                    description,
-                    privacy
-                })
-            });
-
-            $("m4GroupName").value = "";
-            $("m4GroupDescription").value = "";
-
-            setMessage(
-                $("m4GroupMessage"),
-                data.message || "Tạo nhóm thành công."
+            const data = await requestJSON(
+                /api/friend-requests/${encodeURIComponent(currentUser.username)}
             );
 
-            await loadSocialGroups();
-
-        } catch (error) {
-            setMessage(
-                $("m4GroupMessage"),
-                error.message || "Không thể tạo nhóm."
-            );
-        } finally {
-            if (button) {
-                button.disabled = false;
-                button.textContent = "Tạo nhóm";
-            }
-        }
-    }
-
-    /* =====================================================
-       LOAD GROUPS
-    ===================================================== */
-
-    async function loadSocialGroups() {
-        const list = $("m4GroupsList");
-
-        if (!list) return;
-
-        list.textContent = "Đang tải nhóm...";
-
-        try {
-            const data = await requestJSON("/api/groups");
-
-            socialGroups = Array.isArray(data.groups)
-                ? data.groups
+            friendRequestData = Array.isArray(data.incoming)
+                ? data.incoming
                 : [];
 
-            renderSocialGroups();
+            renderFriendRequests();
 
         } catch (error) {
-            list.textContent =
-                error.message || "Không thể tải danh sách nhóm.";
+            console.error("[REQUESTS]", error);
         }
     }
 
-    function renderSocialGroups() {
-        const list = $("m4GroupsList");
+    function renderFriendRequests() {
+        if (!friendRequests) return;
 
-        if (!list) return;
+        friendRequests.innerHTML = "";
 
-        list.innerHTML = "";
+        friendRequestData.forEach(request => {
+            const item = document.createElement("div");
+            item.className = "friend-request";
 
-        if (!socialGroups.length) {
-            list.textContent = "Chưa có nhóm nào.";
+            const from = request.fromUsername || request.from || "User";
+
+            item.innerHTML = `
+                <div class="friend-request-info">
+                    <strong>${escapeHTML(from)}</strong>
+                    <small>Muốn kết bạn</small>
+                </div>
+
+                <div class="friend-request-actions">
+                    <button type="button" class="accept-request">✓</button>
+                    <button type="button" class="reject-request">×</button>
+                </div>
+            `;
+
+            item.querySelector(".accept-request")?.addEventListener("click", () => {
+                if (!socket?.connected) return;
+
+                socket.emit("accept_friend_request", {
+                    id: request.id
+                });
+
+                item.remove();
+                setTimeout(loadFriends, 300);
+            });
+
+            item.querySelector(".reject-request")?.addEventListener("click", () => {
+                if (!socket?.connected) return;
+
+                socket.emit("reject_friend_request", {
+                    id: request.id
+                });
+
+                item.remove();
+            });
+
+            friendRequests.appendChild(item);
+        });
+    }
+
+    /* =====================================================
+       OPEN CHAT
+    ===================================================== */
+
+    function openChat(user) {
+        if (!user?.username) return;
+
+        if (
+            normalize(user.username) ===
+            normalize(currentUser?.username)
+        ) return;
+
+        currentChatUser = {
+            username: String(user.username),
+            avatar: user.avatar || getInitial(user.username),
+            online: !!user.online
+        };
+
+        updateChatHeader();
+        updateProfile();
+
+        if (messageInput) {
+            messageInput.disabled = false;
+            messageInput.placeholder = Nhắn tin cho ${user.username}...;
+        }
+
+        if (sendButton) sendButton.disabled = true;
+
+        clearMessages();
+
+        if (welcome) welcome.style.display = "";
+
+        openMobileChat();
+        requestHistory();
+
+        document.querySelectorAll(".dm-user").forEach(element => {
+            element.classList.toggle(
+                "active",
+                normalize(element.dataset.user) === normalize(user.username)
+            );
+        });
+
+        if (!isMobile() && messageInput) {
+            setTimeout(() => messageInput.focus(), 100);
+        }
+    }
+
+    /* =====================================================
+       CHAT HEADER
+    ===================================================== */
+
+    function updateChatHeader() {
+        if (!currentChatUser) return;
+
+        const username = currentChatUser.username;
+        const avatar = avatarValue(currentChatUser);
+
+        if (channelName) channelName.textContent = username;
+
+        if (channelTopic) {
+            channelTopic.textContent = currentChatUser.online
+                ? "Đang hoạt động"
+                : "Offline";
+        }
+
+        setAvatarElement(chatUserAvatar, avatar, username);
+    }
+
+    /* =====================================================
+       PROFILE
+    ===================================================== */
+
+    function updateProfile() {
+        if (!currentChatUser) return;
+
+        const username = currentChatUser.username;
+        const avatar = avatarValue(currentChatUser);
+
+        if (privateUsername) privateUsername.textContent = username;
+
+        if (privateStatus) {
+            privateStatus.textContent = currentChatUser.online
+                ? "Online"
+                : "Offline";
+        }
+
+        setAvatarElement(privateAvatar, avatar, username);
+    }
+
+    /* =====================================================
+       HISTORY
+    ===================================================== */
+
+    async function requestHistory() {
+        if (!currentUser || !currentChatUser) return;
+
+        if (socket?.connected) {
+            socket.emit("get_messages", {
+                user: currentUser.username,
+                with: currentChatUser.username
+            });
             return;
         }
 
-        socialGroups.forEach(group => {
-            const card = document.createElement("article");
-
-            card.className = "m4-group-card";
-
-            const title = document.createElement("h4");
-            title.textContent = group.name || "Nhóm";
-
-            const description = document.createElement("p");
-            description.textContent =
-                group.description || "Chưa có mô tả.";
-
-            const privacy = document.createElement("small");
-            privacy.textContent =
-                group.privacy === "private"
-                    ? "Nhóm riêng tư"
-                    : "Nhóm công khai";
-
-            const members = document.createElement("small");
-            members.textContent =
-                `Thành viên: ${Number(group.memberCount || 0)}`;
-
-            const openButton = document.createElement("button");
-
-            openButton.type = "button";
-            openButton.textContent = "Xem nhóm";
-
-            openButton.addEventListener("click", () => {
-                openSocialGroup(group.id);
-            });
-
-            card.appendChild(title);
-            card.appendChild(description);
-            card.appendChild(privacy);
-            card.appendChild(members);
-            card.appendChild(openButton);
-
-            list.appendChild(card);
-        });
-    }
-
-    /* =====================================================
-       GROUP DETAIL
-    ===================================================== */
-
-    async function openSocialGroup(groupId) {
-        const detail = $("m4GroupDetail");
-
-        if (!detail) return;
-
-        detail.textContent = "Đang tải thông tin nhóm...";
-
         try {
             const data = await requestJSON(
-                `/api/groups/${encodeURIComponent(groupId)}`
+                /api/messages?user=${encodeURIComponent(currentUser.username)}&with=${encodeURIComponent(currentChatUser.username)}
             );
 
-            const group = data.group || data;
-
-            renderSocialGroupDetail(group);
+            renderHistory(
+                Array.isArray(data.messages) ? data.messages : []
+            );
 
         } catch (error) {
-            detail.textContent =
-                error.message || "Không thể mở nhóm.";
+            console.error("[HISTORY]", error);
         }
     }
 
-    function renderSocialGroupDetail(group) {
-        const detail = $("m4GroupDetail");
-
-        if (!detail || !group) return;
-
-        detail.innerHTML = "";
-
-        const card = document.createElement("section");
-        card.className = "m4-group-detail-card";
-
-        const title = document.createElement("h3");
-        title.textContent = group.name || "Nhóm";
-
-        const description = document.createElement("p");
-        description.textContent =
-            group.description || "Chưa có mô tả.";
-
-        const privacy = document.createElement("small");
-        privacy.textContent =
-            group.privacy === "private"
-                ? "Nhóm riêng tư"
-                : "Nhóm công khai";
-
-        const memberCount = document.createElement("small");
-        memberCount.textContent =
-            `Thành viên: ${Number(group.memberCount || 0)}`;
-
-        const button = document.createElement("button");
-        button.type = "button";
-
-        button.textContent = group.isMember
-            ? "Rời nhóm"
-            : group.privacy === "private"
-                ? "Gửi yêu cầu tham gia"
-                : "Tham gia nhóm";
-
-        button.addEventListener("click", () => {
-            toggleSocialGroupMembership(
-                group.id,
-                !!group.isMember
-            );
-        });
-
-        card.appendChild(title);
-        card.appendChild(description);
-        card.appendChild(privacy);
-        card.appendChild(memberCount);
-        card.appendChild(button);
-
-        detail.appendChild(card);
+    function clearMessages() {
+        if (messages) messages.innerHTML = "";
     }
 
-    /* =====================================================
-       JOIN / LEAVE GROUP
-    ===================================================== */
+    function renderHistory(history) {
+        clearMessages();
 
-    async function toggleSocialGroupMembership(groupId, isMember) {
-        const action = isMember ? "leave" : "join";
-
-        try {
-            const data = await requestJSON(
-                `/api/groups/${encodeURIComponent(groupId)}/${action}`,
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({})
-                }
-            );
-
-            setMessage(
-                $("m4GroupMessage"),
-                data.message || "Đã xử lý yêu cầu nhóm."
-            );
-
-            await loadSocialGroups();
-            await openSocialGroup(groupId);
-
-        } catch (error) {
-            setMessage(
-                $("m4GroupMessage"),
-                error.message || "Không thể thực hiện thao tác."
-            );
-        }
-    }
-
-    /* =====================================================
-       INITIALIZE SOCIAL EXTENSIONS
-    ===================================================== */
-
-    function initializeM4SocialExtensions() {
-        if (!currentUser) return;
-
-        createSocialProfileSearch();
-        createProfileEditor();
-        createSocialGroupInterface();
-
-        renderCoverImage(currentUser.cover || "");
-        updateSocialProfile();
-    }
-
-    /* =====================================================
-       KEEP BIO AND COVER FROM SERVER
-    ===================================================== */
-
-    const originalUpdateCurrentUserUI = updateCurrentUserUI;
-
-    updateCurrentUserUI = function () {
-        originalUpdateCurrentUserUI();
-
-        if (!currentUser) return;
-
-        initializeM4SocialExtensions();
-        renderCoverImage(currentUser.cover || "");
-    };
-       /* =====================================================
-       M4 SOCIAL - PART 4
-       PROFILE DISPLAY + GROUP UI
-    ===================================================== */
-
-    /* ---------- PROFILE COVER ---------- */
-
-    function updateM4ProfileDisplay(profile = currentUser) {
-        if (!profile) return;
-
-        const coverElements = [
-            $("socialProfileCover"),
-            $("profileCover"),
-            document.querySelector(".social-profile-cover")
-        ].filter(Boolean);
-
-        coverElements.forEach(element => {
-            const cover = profile.cover || "";
-
-            element.style.backgroundImage = cover
-                ? `url("${cover.replace(/["\\]/g, "")}")`
-                : "none";
-
-            element.style.backgroundSize = "cover";
-            element.style.backgroundPosition = "center";
-        });
-
-        const bioElements = [
-            $("socialProfileBio"),
-            $("profileBio"),
-            document.querySelector(".social-profile-bio")
-        ].filter(Boolean);
-
-        bioElements.forEach(element => {
-            element.textContent = profile.bio || "Chưa có tiểu sử.";
-        });
-
-        const nameElements = [
-            $("socialProfileName"),
-            $("profileName")
-        ].filter(Boolean);
-
-        nameElements.forEach(element => {
-            element.textContent = profile.username || "";
-        });
-
-        const avatarElements = [
-            $("socialProfileAvatar"),
-            $("profileAvatar")
-        ].filter(Boolean);
-
-        avatarElements.forEach(element => {
-            setAvatarElement(
-                element,
-                profile.avatar,
-                profile.username
-            );
-        });
-    }
-
-    /* ---------- PROFILE EDIT BUTTON ---------- */
-
-    function createM4ProfileEditButton() {
-        const container = getProfileContainer();
-
-        if (!container || $("m4OpenProfileEditor")) return;
-
-        const button = document.createElement("button");
-
-        button.id = "m4OpenProfileEditor";
-        button.type = "button";
-        button.className = "m4-profile-edit-button";
-        button.textContent = "✎ Chỉnh sửa trang cá nhân";
-
-        button.addEventListener("click", () => {
-            const editor = $("m4ProfileEditor");
-
-            if (!editor) {
-                createProfileEditor();
+        if (!history.length) {
+            if (welcome) {
+                messages.appendChild(welcome);
+                welcome.style.display = "";
             }
+            return;
+        }
 
-            const target = $("m4ProfileEditor");
+        if (welcome) welcome.style.display = "none";
 
-            target?.scrollIntoView({
-                behavior: "smooth",
-                block: "center"
-            });
-        });
-
-        container.prepend(button);
+        history.forEach(message => appendMessage(message));
+        scrollMessages();
     }
 
-    /* ---------- GROUP SEARCH ---------- */
+    /* =====================================================
+       MESSAGE
+    ===================================================== */
 
-    function createM4GroupSearch() {
-        const container = getGroupContainer();
+    function appendMessage(message, mineOverride = null) {
+        if (!messages || !message) return;
 
-        if (!container || $("m4GroupSearch")) return;
+        const id = message.id || createClientID();
+        const safeId = String(id);
 
-        const search = document.createElement("div");
+        const existing = messages.querySelector(
+            [data-message-id="${CSS.escape(safeId)}"]
+        );
 
-        search.id = "m4GroupSearch";
-        search.className = "m4-group-search";
+        if (existing) return;
 
-        search.innerHTML = `
-            <input
-                id="m4GroupSearchInput"
-                type="search"
-                placeholder="Tìm kiếm nhóm..."
-                maxlength="60"
-            >
+        const username = message.username || message.from || "User";
 
-            <button
-                type="button"
-                id="m4GroupSearchButton"
-            >
-                Tìm
-            </button>
+        const mine = mineOverride !== null
+            ? mineOverride
+            : isCurrentUser(username);
+
+        let avatar = message.avatar || "";
+
+        if (!avatar) {
+            avatar = isCurrentUser(username)
+                ? currentUser?.avatar || getInitial(username)
+                : currentChatUser?.avatar || getInitial(username);
+        }
+
+        const text = String(message.text || "");
+        const time = formatTime(message.time);
+
+        const row = document.createElement("div");
+
+        row.className = message-row ${mine ? "mine" : "theirs"};
+        row.dataset.messageId = safeId;
+        row.dataset.username = username;
+
+        let imageHTML = "";
+
+        if (message.image) {
+            imageHTML = `
+                <div class="message-image-wrap">
+                    <img
+                        class="message-image"
+                        src="${escapeHTML(message.image)}"
+                        alt="Ảnh"
+                        loading="lazy"
+                    >
+                </div>
+            `;
+        }
+
+        let replyHTML = "";
+
+        if (message.reply && typeof message.reply === "object") {
+            replyHTML = `
+                <div class="message-reply">
+                    <strong>${escapeHTML(message.reply.username || "User")}</strong>
+                    <span>${escapeHTML(message.reply.text || "Ảnh")}</span>
+                </div>
+            `;
+        }
+
+        let bubbleHTML = "";
+
+        if (text) {
+            bubbleHTML = `
+                <div class="message-bubble">
+                    <span class="message-text">${escapeHTML(text)}</span>
+                </div>
+            `;
+        }
+
+        const avatarHTML = `
+            <div class="message-avatar" data-avatar-user="${escapeHTML(username)}">
+                ${renderAvatar(avatar, username)}
+            </div>
         `;
 
-        const tools = $("m4GroupTools");
+        const contentHTML = `
+            <div class="message-content">
+                ${replyHTML}
+                ${bubbleHTML}
+                ${imageHTML}
+                <div class="message-time">${escapeHTML(time)}</div>
+            </div>
+        `;
 
-        if (tools) {
-            tools.prepend(search);
-        } else {
-            container.prepend(search);
-        }
+        row.innerHTML = mine
+            ? contentHTML + avatarHTML
+            : avatarHTML + contentHTML;
 
-        $("m4GroupSearchButton")?.addEventListener(
-            "click",
-            filterM4Groups
-        );
-
-        $("m4GroupSearchInput")?.addEventListener(
-            "input",
-            filterM4Groups
-        );
-    }
-
-    function filterM4Groups() {
-        const keyword = String(
-            $("m4GroupSearchInput")?.value || ""
-        ).trim().toLowerCase();
-
-        const filtered = socialGroups.filter(group => {
-            const name = String(group.name || "").toLowerCase();
-            const description = String(
-                group.description || ""
-            ).toLowerCase();
-
-            return (
-                name.includes(keyword) ||
-                description.includes(keyword)
-            );
+        row.addEventListener("dblclick", () => {
+            setReply(message);
         });
 
-        renderM4FilteredGroups(filtered);
+        messages.appendChild(row);
     }
 
-    function renderM4FilteredGroups(groups) {
-        const list = $("m4GroupsList");
+    function scrollMessages() {
+        if (!messages) return;
 
-        if (!list) return;
+        requestAnimationFrame(() => {
+            messages.scrollTop = messages.scrollHeight;
+        });
+    }
 
-        list.innerHTML = "";
+    /* =====================================================
+       SEND TEXT
+    ===================================================== */
 
-        if (!groups.length) {
-            list.textContent = "Không tìm thấy nhóm phù hợp.";
+    function sendMessage() {
+        if (!socket?.connected) {
+            alert("Chưa kết nối máy chủ.");
             return;
         }
 
-        groups.forEach(group => {
-            const card = document.createElement("article");
+        if (!currentUser || !currentChatUser) return;
 
-            card.className = "m4-group-card";
+        const text = messageInput?.value?.trim() || "";
 
-            const name = document.createElement("h4");
-            name.textContent = group.name || "Nhóm";
+        if (!text) return;
 
-            const description = document.createElement("p");
-            description.textContent =
-                group.description || "Chưa có mô tả.";
+        const message = {
+            id: createClientID(),
+            to: currentChatUser.username,
+            text,
+            image: "",
+            time: Date.now(),
 
-            const status = document.createElement("span");
+            reply: replyingTo
+                ? {
+                    username: replyingTo.username || "",
+                    text: String(replyingTo.text || "").slice(0, 1000)
+                }
+                : null
+        };
 
-            status.className = "m4-group-privacy";
+        socket.emit("private_message", message);
 
-            status.textContent =
-                group.privacy === "private"
-                    ? "🔒 Riêng tư"
-                    : "🌐 Công khai";
+        messageInput.value = "";
 
-            const count = document.createElement("span");
+        if (sendButton) sendButton.disabled = true;
 
-            count.className = "m4-group-members";
-            count.textContent =
-                `${Number(group.memberCount || 0)} thành viên`;
-
-            const open = document.createElement("button");
-
-            open.type = "button";
-            open.textContent = "Xem nhóm";
-
-            open.addEventListener("click", () => {
-                openSocialGroup(group.id);
-            });
-
-            card.append(
-                name,
-                description,
-                status,
-                count,
-                open
-            );
-
-            list.appendChild(card);
-        });
+        cancelReplyAction();
+        stopTyping();
     }
 
-    /* ---------- GROUP DETAIL DISPLAY ---------- */
-
-    function renderM4GroupMembers(group) {
-        const detail = $("m4GroupDetail");
-
-        if (!detail) return;
-
-        const members = Array.isArray(group.members)
-            ? group.members
-            : [];
-
-        const section = document.createElement("section");
-
-        section.className = "m4-group-members-section";
-
-        const heading = document.createElement("h4");
-
-        heading.textContent =
-            `Thành viên (${members.length})`;
-
-        section.appendChild(heading);
-
-        if (!members.length) {
-            const empty = document.createElement("p");
-
-            empty.textContent = "Chưa có thông tin thành viên.";
-
-            section.appendChild(empty);
-        }
-
-        members.forEach(member => {
-            const item = document.createElement("div");
-
-            item.className = "m4-group-member";
-
-            const avatar = document.createElement("div");
-
-            avatar.className = "m4-group-member-avatar";
-
-            avatar.innerHTML = renderAvatar(
-                member.avatar,
-                member.username
-            );
-
-            const name = document.createElement("span");
-
-            name.textContent = member.username || "Người dùng";
-
-            item.append(avatar, name);
-
-            section.appendChild(item);
-        });
-
-        detail.appendChild(section);
-    }
-
-    /* ---------- IMPROVED GROUP DETAIL ---------- */
-
-    const originalRenderSocialGroupDetail =
-        renderSocialGroupDetail;
-
-    renderSocialGroupDetail = function (group) {
-        originalRenderSocialGroupDetail(group);
-
-        renderM4GroupMembers(group);
-    };
-
-    /* ---------- GROUP STATUS ---------- */
-
-    function getM4GroupStatus(group) {
-        if (group.isMember) return "Bạn là thành viên";
-
-        if (group.pendingRequest) return "Đang chờ duyệt";
-
-        if (group.privacy === "private") {
-            return "Nhóm riêng tư";
-        }
-
-        return "Nhóm công khai";
-    }
-
-    /* ---------- PROFILE AND GROUP INITIALIZATION ---------- */
-
-    const originalInitializeM4SocialExtensions =
-        initializeM4SocialExtensions;
-
-    initializeM4SocialExtensions = function () {
-        originalInitializeM4SocialExtensions();
-
-        createM4ProfileEditButton();
-        createM4GroupSearch();
-
-        updateM4ProfileDisplay(currentUser);
-    };
-       /* =====================================================
-       M4 SOCIAL - PART 5
-       PROFILE SYNC + GROUP INTERACTIONS
+    /* =====================================================
+       SEND IMAGE
     ===================================================== */
 
-    let m4GroupActionRunning = false;
-    let m4ProfileSyncRunning = false;
+    function sendImageFile(file) {
+        if (!file) return;
 
-    /* ---------- PROFILE SYNC ---------- */
+        if (!currentUser || !currentChatUser) return;
 
-    async function syncM4SocialProfile() {
-        if (!currentUser || m4ProfileSyncRunning) return;
+        if (!socket?.connected) {
+            alert("Chưa kết nối máy chủ.");
+            return;
+        }
 
-        m4ProfileSyncRunning = true;
+        if (!file.type.startsWith("image/")) {
+            alert("Vui lòng chọn file ảnh.");
+            return;
+        }
 
-        try {
-            const data = await requestJSON("/api/me");
+        if (file.size > 7 * 1024 * 1024) {
+            alert("Ảnh quá lớn. Tối đa 7MB.");
+            return;
+        }
 
+        const reader = new FileReader();
+
+        reader.onload = () => {
+            const image = String(reader.result || "");
+
+            socket.emit("private_message", {
+                id: createClientID(),
+                to: currentChatUser.username,
+                text: "",
+                image,
+                time: Date.now(),
+
+                reply: replyingTo
+                    ? {
+                        username: replyingTo.username || "",
+                        text: String(replyingTo.text || "").slice(0, 1000)
+                    }
+                    : null
+            });
+
+            cancelReplyAction();
+        };
+
+        reader.onerror = () => {
+            alert("Không đọc được ảnh.");
+        };
+
+        reader.readAsDataURL(file);
+    }
+
+    /* =====================================================
+       TYPING
+    ===================================================== */
+
+    function startTyping() {
+        if (!socket?.connected || !currentChatUser) return;
+
+        socket.emit("typing", {
+            to: currentChatUser.username,
+            stopped: false
+        });
+
+        clearTimeout(typingTimer);
+        typingTimer = setTimeout(stopTyping, 1200);
+    }
+
+    function stopTyping() {
+        clearTimeout(typingTimer);
+
+        if (socket?.connected && currentChatUser) {
+            socket.emit("typing", {
+                to: currentChatUser.username,
+                stopped: true
+            });
+        }
+    }
+
+    /* =====================================================
+       REPLY
+    ===================================================== */
+
+    function setReply(message) {
+        replyingTo = message;
+
+        replyBar?.classList.remove("hidden");
+
+        if (replyUsername) {
+            replyUsername.textContent = message.username || "User";
+        }
+
+        if (replyPreview) {
+            replyPreview.textContent = message.text || "Ảnh";
+        }
+
+        messageInput?.focus();
+    }
+
+    function cancelReplyAction() {
+        replyingTo = null;
+
+        replyBar?.classList.add("hidden");
+
+        if (replyUsername) replyUsername.textContent = "User";
+        if (replyPreview) replyPreview.textContent = "Tin nhắn...";
+    }
+
+    /* =====================================================
+       UPDATE USER AVATAR
+    ===================================================== */
+
+    function updateUserAvatar(username, avatar) {
+        if (!username) return;
+
+        document.querySelectorAll(".dm-user").forEach(element => {
+            if (normalize(element.dataset.user) !== normalize(username)) return;
+
+            const target = element.querySelector(".dm-avatar");
+            if (!target) return;
+
+            target.innerHTML = renderAvatar(avatar, username);
+
+            const presence = document.createElement("i");
+            presence.className = "presence";
+
+            const oldPresence = element.querySelector(".presence.online");
+
+            if (oldPresence) presence.classList.add("online");
+
+            target.appendChild(presence);
+        });
+
+        document.querySelectorAll(".message-row").forEach(row => {
+            if (normalize(row.dataset.username) !== normalize(username)) return;
+
+            const avatarElement = row.querySelector(".message-avatar");
+            if (!avatarElement) return;
+
+            avatarElement.innerHTML = renderAvatar(avatar, username);
+        });
+    }
+
+    /* =====================================================
+       PRESENCE
+    ===================================================== */
+
+    function updatePresence(username, online) {
+        document.querySelectorAll(".dm-user").forEach(item => {
+            if (normalize(item.dataset.user) !== normalize(username)) return;
+
+            const presence = item.querySelector(".presence");
+
+            presence?.classList.toggle("online", !!online);
+
+            const small = item.querySelector(".dm-user-info small");
+
+            if (small) {
+                small.textContent = online ? "Đang hoạt động" : "Offline";
+            }
+        });
+    }
+
+    /* =====================================================
+       ADD FRIEND MODAL
+    ===================================================== */
+
+    openAddFriend?.addEventListener("click", () => {
+        addFriendModal?.classList.remove("hidden");
+        setMobileMenu(false);
+        friendUsername?.focus();
+    });
+
+    closeAddFriend?.addEventListener("click", () => {
+        addFriendModal?.classList.add("hidden");
+        setMessage(friendMessage, "");
+    });
+
+    addFriendModal?.addEventListener("click", event => {
+        if (event.target === addFriendModal) {
+            addFriendModal.classList.add("hidden");
+        }
+    });
+
+    function sendFriend() {
+        if (!socket?.connected) {
+            setMessage(friendMessage, "Chưa kết nối máy chủ.");
+            return;
+        }
+
+        const username = friendUsername?.value?.trim() || "";
+
+        if (!username) {
+            setMessage(friendMessage, "Nhập username.");
+            return;
+        }
+
+        if (normalize(username) === normalize(currentUser?.username)) {
+            setMessage(friendMessage, "Không thể kết bạn với chính mình.");
+            return;
+        }
+
+        socket.emit("friend_request", { username });
+    }
+
+    sendFriendRequest?.addEventListener("click", sendFriend);
+
+    friendUsername?.addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            sendFriend();
+        }
+    });
+
+    /* =====================================================
+       SEARCH
+    ===================================================== */
+
+    friendSearch?.addEventListener("input", renderFriends);
+
+    /* =====================================================
+       MESSAGE INPUT
+    ===================================================== */
+
+    messageInput?.addEventListener("focus", () => {
+        updateMobileViewport();
+
+        if (isMobile()) {
+            setTimeout(() => {
+                try {
+                    messageInput.scrollIntoView({ block: "nearest" });
+                } catch {}
+
+                scrollMessages();
+            }, 150);
+        }
+    });
+
+    messageInput?.addEventListener("input", () => {
+        const hasText = !!messageInput.value.trim();
+
+        if (sendButton) {
+            sendButton.disabled =
+                !hasText ||
+                !currentChatUser ||
+                !socket?.connected;
+        }
+
+        if (hasText) startTyping();
+        else stopTyping();
+    });
+
+    messageInput?.addEventListener("keydown", event => {
+        if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            sendMessage();
+        }
+    });
+
+    sendButton?.addEventListener("click", sendMessage);
+
+    /* =====================================================
+       IMAGE INPUT
+    ===================================================== */
+
+    imageButton?.addEventListener("click", () => {
+        if (!currentChatUser) {
+            alert("Hãy chọn một người trước.");
+            return;
+        }
+
+        imageInput?.click();
+    });
+
+    imageInput?.addEventListener("change", () => {
+        const file = imageInput.files?.[0];
+
+        if (file) sendImageFile(file);
+
+        imageInput.value = "";
+    });
+
+    cancelReply?.addEventListener("click", cancelReplyAction);
+
+    /* =====================================================
+       SETTINGS
+    ===================================================== */
+
+    settingsButton?.addEventListener("click", () => {
+        settingsModal?.classList.remove("hidden");
+        setMobileMenu(false);
+    });
+
+    closeSettings?.addEventListener("click", () => {
+        settingsModal?.classList.add("hidden");
+    });
+
+    settingsModal?.addEventListener("click", event => {
+        if (event.target === settingsModal) {
+            settingsModal.classList.add("hidden");
+        }
+    });
+
+    /* SETTINGS TABS */
+
+    document.querySelectorAll(".settings-tab").forEach(button => {
+        button.addEventListener("click", () => {
+            const page = button.dataset.page;
+
+            document.querySelectorAll(".settings-tab").forEach(item => {
+                item.classList.toggle("active", item === button);
+            });
+
+            document.querySelectorAll(".settings-page").forEach(item => {
+                item.classList.toggle("hidden", item.id !== page-${page});
+            });
+        });
+    });
+
+    /* =====================================================
+       USERNAME
+    ===================================================== */
+
+    changeUsernameButton?.addEventListener("click", () => {
+        const value = newUsername?.value?.trim() || "";
+
+        if (value.length < 3 || value.length > 20) {
+            setMessage(
+                usernameMessage,
+                "Username phải từ 3 đến 20 ký tự."
+            );
+            return;
+        }
+
+        requestJSON("/api/change-username", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                username: value
+            })
+        }).then(data => {
             if (data.user) {
                 currentUser = {
                     ...currentUser,
-                    ...data.user,
-                    bio: data.user.bio || "",
-                    cover: data.user.cover || ""
+                    ...data.user
                 };
 
                 updateCurrentUserUI();
-                updateM4ProfileDisplay(currentUser);
+                loadSocialFeed();
             }
-        } catch (error) {
-            console.warn(
-                "M4 Social profile sync:",
-                error.message
+
+            setMessage(
+                usernameMessage,
+                data.message || "Đổi username thành công."
             );
-        } finally {
-            m4ProfileSyncRunning = false;
-        }
-    }
 
-    /* ---------- GROUP STATUS ---------- */
-
-    function updateM4GroupStatus(groupId, status) {
-        const group = socialGroups.find(
-            item => String(item.id) === String(groupId)
-        );
-
-        if (!group) return;
-
-        group.isMember = status === "member";
-        group.pendingRequest = status === "pending";
-
-        renderSocialGroups();
-    }
-
-    /* ---------- JOIN / LEAVE WITH LOCK ---------- */
-
-    const originalToggleSocialGroupMembership =
-        toggleSocialGroupMembership;
-
-    toggleSocialGroupMembership = async function (
-        groupId,
-        isMember
-    ) {
-        if (m4GroupActionRunning) return;
-
-        m4GroupActionRunning = true;
-
-        try {
-            await originalToggleSocialGroupMembership(
-                groupId,
-                isMember
-            );
-        } finally {
-            m4GroupActionRunning = false;
-        }
-    };
-
-    /* ---------- REFRESH GROUPS ---------- */
-
-    async function refreshM4SocialGroups() {
-        await loadSocialGroups();
-
-        const searchInput = $("m4GroupSearchInput");
-
-        if (searchInput?.value) {
-            filterM4Groups();
-        }
-    }
-
-    /* ---------- GROUP SEARCH ENTER ---------- */
-
-    function initializeM4GroupSearchKeyboard() {
-        const input = $("m4GroupSearchInput");
-
-        if (!input || input.dataset.m4KeyboardReady) return;
-
-        input.dataset.m4KeyboardReady = "true";
-
-        input.addEventListener("keydown", event => {
-            if (event.key === "Enter") {
-                event.preventDefault();
-                filterM4Groups();
-            }
+        }).catch(error => {
+            setMessage(usernameMessage, error.message);
         });
-    }
+    });
 
-    /* ---------- PROFILE EDITOR SYNC ---------- */
-
-    function refreshM4ProfileEditor() {
-        if (!currentUser) return;
-
-        const bioInput = $("m4ProfileBio");
-
-        if (bioInput && document.activeElement !== bioInput) {
-            bioInput.value = currentUser.bio || "";
-        }
-
-        updateM4ProfileDisplay(currentUser);
-        renderCoverImage(currentUser.cover || "");
-    }
-
-    /* ---------- AVATAR CHANGE SYNC ---------- */
-
-    const originalSetAvatarElement = setAvatarElement;
-
-    setAvatarElement = function (
-        element,
-        avatar,
-        username
-    ) {
-        originalSetAvatarElement(
-            element,
-            avatar,
-            username
-        );
-
-        if (
-            element === $("socialProfileAvatar") ||
-            element === $("profileAvatar")
-        ) {
-            updateM4ProfileDisplay({
-                ...currentUser,
-                avatar,
-                username
-            });
-        }
-    };
-
-    /* ---------- GROUP ERROR DISPLAY ---------- */
-
-    function showM4GroupError(message) {
-        const element = $("m4GroupMessage");
-
-        if (!element) return;
-
-        element.textContent = message || "Có lỗi xảy ra.";
-
-        element.classList.add("error");
-
-        setTimeout(() => {
-            element.classList.remove("error");
-        }, 3000);
-    }
-
-    /* ---------- PROFILE SAVE FEEDBACK ---------- */
-
-    function showM4ProfileFeedback(message, success = true) {
-        const element = $("m4ProfileMessage");
-
-        if (!element) return;
-
-        element.textContent = message;
-
-        element.classList.toggle("error", !success);
-        element.classList.toggle("success", success);
-    }
-
-    /* ---------- INITIALIZE PART 5 ---------- */
-
-    const originalInitializePart4 =
-        initializeM4SocialExtensions;
-
-    initializeM4SocialExtensions = function () {
-        originalInitializePart4();
-
-        initializeM4GroupSearchKeyboard();
-        refreshM4ProfileEditor();
-    };
-       /* =====================================================
-       M4 SOCIAL - PART 6/6
-       FINAL UI + RESPONSIVE + INITIALIZATION
+    /* =====================================================
+       AVATAR COLLECTION
     ===================================================== */
 
-    /* ---------- INJECT SOCIAL CSS ---------- */
+    document.querySelectorAll(".collection-avatar").forEach(button => {
+        button.addEventListener("click", () => {
+            const avatar = button.dataset.avatar;
+            if (avatar) updateAvatar(avatar);
+        });
+    });
 
-    function injectM4SocialFinalStyles() {
-        if ($("m4SocialFinalStyles")) return;
+    /* =====================================================
+       AVATAR UPLOAD
+    ===================================================== */
 
-        const style = document.createElement("style");
+    avatarUpload?.addEventListener("change", () => {
+        const file = avatarUpload.files?.[0];
 
-        style.id = "m4SocialFinalStyles";
+        if (!file) return;
 
-        style.textContent = `
-            #m4ProfileEditor,
-            #m4ProfileSearch,
-            #m4GroupTools {
-                box-sizing: border-box;
-                width: 100%;
-                margin: 16px 0;
-                padding: 18px;
-                color: #f1f5ff;
-                background: #111827;
-                border: 1px solid rgba(139, 92, 246, .25);
-                border-radius: 16px;
-            }
-
-            #m4ProfileEditor h3,
-            #m4ProfileSearch h3,
-            #m4GroupTools h3 {
-                margin: 0 0 14px;
-                font-size: 17px;
-                font-weight: 700;
-            }
-
-            #m4ProfileEditor label,
-            #m4GroupTools label {
-                display: block;
-                margin: 12px 0 7px;
-                color: #cbd5e1;
-                font-size: 13px;
-            }
-
-            #m4ProfileEditor input,
-            #m4ProfileEditor textarea,
-            #m4GroupTools input,
-            #m4GroupTools textarea,
-            #m4GroupTools select,
-            #m4ProfileSearch input {
-                box-sizing: border-box;
-                width: 100%;
-                min-height: 42px;
-                padding: 11px 13px;
-                color: #fff;
-                background: #090f1c;
-                border: 1px solid #293449;
-                border-radius: 10px;
-                outline: none;
-                font: inherit;
-            }
-
-            #m4ProfileEditor textarea,
-            #m4GroupTools textarea {
-                min-height: 90px;
-                resize: vertical;
-            }
-
-            #m4ProfileEditor input:focus,
-            #m4ProfileEditor textarea:focus,
-            #m4GroupTools input:focus,
-            #m4GroupTools textarea:focus,
-            #m4GroupTools select:focus,
-            #m4ProfileSearch input:focus {
-                border-color: #8b5cf6;
-            }
-
-            .m4-cover-preview {
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                overflow: hidden;
-                width: 100%;
-                min-height: 130px;
-                margin-top: 12px;
-                color: #94a3b8;
-                background: #090f1c;
-                border: 1px dashed #475569;
-                border-radius: 12px;
-            }
-
-            .m4-cover-preview img {
-                display: block;
-                width: 100%;
-                max-height: 230px;
-                object-fit: cover;
-            }
-
-            .m4-editor-actions,
-            .m4-social-search-row,
-            .m4-group-list-heading {
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                margin-top: 14px;
-            }
-
-            #m4ProfileEditor button,
-            #m4ProfileSearch button,
-            #m4GroupTools button,
-            #m4OpenProfileEditor {
-                min-height: 40px;
-                padding: 9px 15px;
-                color: white;
-                background: linear-gradient(135deg, #7c3aed, #4f46e5);
-                border: 0;
-                border-radius: 10px;
-                cursor: pointer;
-                font-weight: 600;
-            }
-
-            #m4ProfileEditor button:disabled,
-            #m4GroupTools button:disabled {
-                opacity: .55;
-                cursor: not-allowed;
-            }
-
-            #m4ProfileMessage,
-            #m4GroupMessage {
-                margin: 12px 0 0;
-                color: #a5b4fc;
-                font-size: 13px;
-            }
-
-            #m4ProfileMessage.error,
-            #m4GroupMessage.error {
-                color: #fb7185;
-            }
-
-            #m4ProfileMessage.success {
-                color: #4ade80;
-            }
-
-            .m4-group-card,
-            .m4-profile-result-card,
-            .m4-group-detail-card {
-                box-sizing: border-box;
-                margin-top: 12px;
-                padding: 15px;
-                color: #e2e8f0;
-                background: #0b1220;
-                border: 1px solid #263247;
-                border-radius: 13px;
-            }
-
-            .m4-group-card h4,
-            .m4-profile-result-card h4,
-            .m4-group-detail-card h3 {
-                margin: 0 0 9px;
-            }
-
-            .m4-group-card p,
-            .m4-profile-result-card p,
-            .m4-group-detail-card p {
-                color: #aab7ca;
-                overflow-wrap: anywhere;
-            }
-
-            .m4-group-card small,
-            .m4-group-card span {
-                display: inline-block;
-                margin: 5px 10px 8px 0;
-                color: #a5b4fc;
-                font-size: 12px;
-            }
-
-            .m4-profile-result-cover {
-                display: block;
-                width: 100%;
-                max-height: 160px;
-                object-fit: cover;
-                border-radius: 10px;
-            }
-
-            .m4-profile-result-avatar,
-            .m4-group-member-avatar {
-                width: 46px;
-                height: 46px;
-                overflow: hidden;
-                border-radius: 50%;
-            }
-
-            .m4-profile-result-avatar img,
-            .m4-group-member-avatar img {
-                width: 100%;
-                height: 100%;
-                object-fit: cover;
-            }
-
-            .m4-group-member {
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                padding: 9px 0;
-                border-bottom: 1px solid #263247;
-            }
-
-            .m4-group-members-section {
-                margin-top: 15px;
-            }
-
-            .m4-profile-edit-button {
-                margin: 12px 0;
-            }
-
-            @media (max-width: 600px) {
-                #m4ProfileEditor,
-                #m4ProfileSearch,
-                #m4GroupTools {
-                    padding: 13px;
-                    border-radius: 12px;
-                }
-
-                .m4-social-search-row {
-                    flex-direction: column;
-                    align-items: stretch;
-                }
-
-                .m4-editor-actions > button {
-                    flex: 1;
-                }
-
-                .m4-group-list-heading {
-                    justify-content: space-between;
-                }
-            }
-        `;
-
-        document.head.appendChild(style);
-    }
-
-    /* ---------- FINAL PROFILE REFRESH ---------- */
-
-    function finalM4ProfileRefresh() {
-        if (!currentUser) return;
-
-        updateM4ProfileDisplay(currentUser);
-        renderCoverImage(currentUser.cover || "");
-
-        const bioInput = $("m4ProfileBio");
-
-        if (
-            bioInput &&
-            document.activeElement !== bioInput
-        ) {
-            bioInput.value = currentUser.bio || "";
+        if (!file.type.startsWith("image/")) {
+            alert("Vui lòng chọn file ảnh.");
+            avatarUpload.value = "";
+            return;
         }
+
+        if (file.size > 7 * 1024 * 1024) {
+            alert("Avatar tối đa 7MB.");
+            avatarUpload.value = "";
+            return;
+        }
+
+        const reader = new FileReader();
+
+        reader.onload = () => {
+            const avatar = String(reader.result || "");
+
+            currentUser.avatar = avatar;
+            updateCurrentUserUI();
+            updateAvatar(avatar);
+        };
+
+        reader.onerror = () => {
+            alert("Không đọc được ảnh.");
+        };
+
+        reader.readAsDataURL(file);
+        avatarUpload.value = "";
+    });
+
+    function updateAvatar(avatar) {
+        if (!socket?.connected) {
+            alert("Chưa kết nối máy chủ.");
+            return;
+        }
+
+        socket.emit("update_avatar", { avatar });
     }
 
-    /* ---------- FINAL SOCIAL INITIALIZATION ---------- */
+    /* =====================================================
+       DARK MODE
+    ===================================================== */
 
-    function finalizeM4Social() {
-        injectM4SocialFinalStyles();
+    darkToggle?.addEventListener("change", () => {
+        const dark = darkToggle.checked;
 
-        if (!currentUser) return;
+        document.body.classList.toggle("light-mode", !dark);
 
-        initializeM4SocialExtensions();
-        finalM4ProfileRefresh();
+        localStorage.setItem(
+            "m4_dark_mode",
+            dark ? "dark" : "light"
+        );
+    });
+
+    if (localStorage.getItem("m4_dark_mode") === "light") {
+        if (darkToggle) darkToggle.checked = false;
+        document.body.classList.add("light-mode");
     }
 
-    /* ---------- RELOAD SOCIAL DATA ---------- */
+    /* =====================================================
+       SOUND
+    ===================================================== */
 
-    async function reloadM4SocialData() {
-        if (!currentUser) return;
+    soundButton?.addEventListener("click", () => {
+        soundEnabled = !soundEnabled;
 
-        await Promise.allSettled([
-            loadSocialFeed(),
-            loadSocialGroups()
-        ]);
+        soundButton.textContent = soundEnabled ? "🔊" : "🔇";
 
-        await syncM4SocialProfile();
+        if (soundToggle) soundToggle.checked = soundEnabled;
+    });
 
-        finalizeM4Social();
+    soundToggle?.addEventListener("change", () => {
+        soundEnabled = soundToggle.checked;
+
+        if (soundButton) {
+            soundButton.textContent = soundEnabled ? "🔊" : "🔇";
+        }
+    });
+
+    function playMessageSound() {
+        if (!soundEnabled) return;
+
+        try {
+            const AudioContext =
+                window.AudioContext ||
+                window.webkitAudioContext;
+
+            if (!AudioContext) return;
+
+            const context = new AudioContext();
+            const oscillator = context.createOscillator();
+            const gain = context.createGain();
+
+            oscillator.frequency.value = 700;
+            gain.gain.value = 0.035;
+
+            oscillator.connect(gain);
+            gain.connect(context.destination);
+
+            oscillator.start();
+            oscillator.stop(context.currentTime + 0.08);
+
+            setTimeout(() => {
+                try {
+                    context.close();
+                } catch {}
+            }, 200);
+
+        } catch {}
     }
 
-    /* ---------- FINAL BUTTON ---------- */
+    /* =====================================================
+       LOGOUT
+    ===================================================== */
 
-    function createM4SocialRefreshButton() {
-        const container = getGroupContainer();
+    logoutButton?.addEventListener("click", async () => {
+        try {
+            socket?.emit("logout");
 
-        if (!container || $("m4SocialRefreshButton")) return;
+            await fetch("/api/logout", {
+                method: "POST",
+                credentials: "include"
+            });
 
-        const button = document.createElement("button");
+        } catch (error) {
+            console.error("[LOGOUT]", error);
 
-        button.id = "m4SocialRefreshButton";
-        button.type = "button";
-        button.textContent = "↻ Làm mới dữ liệu";
+        } finally {
+            clearM4SocialAccount();
 
-        button.addEventListener("click", async () => {
-            button.disabled = true;
-            button.textContent = "Đang làm mới...";
+            currentUser = null;
 
             try {
-                await reloadM4SocialData();
-            } finally {
-                button.disabled = false;
-                button.textContent = "↻ Làm mới dữ liệu";
-            }
-        });
+                socket?.disconnect();
+            } catch {}
 
-        container.prepend(button);
+            window.location.replace("/login.html");
+        }
+    });
+
+    /* =====================================================
+       DEFAULT USERS
+    ===================================================== */
+
+    if (defaultFriends) {
+        defaultFriends.querySelectorAll(".dm-user").forEach(button => {
+            button.addEventListener("click", async () => {
+                const username = button.dataset.user;
+
+                if (!username) return;
+
+                try {
+                    const data = await requestJSON(
+                        /api/user/${encodeURIComponent(username)}
+                    );
+
+                    if (data?.user) openChat(data.user);
+
+                } catch {
+                    alert(Không tìm thấy tài khoản "${username}".);
+                }
+            });
+        });
     }
 
-    /* ---------- FINAL STARTUP ---------- */
+    /* =====================================================
+       ESC
+    ===================================================== */
 
-    const originalFinalInitialize =
-        initializeM4SocialExtensions;
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") {
+            addFriendModal?.classList.add("hidden");
+            settingsModal?.classList.add("hidden");
 
-    initializeM4SocialExtensions = function () {
-        originalFinalInitialize();
+            cancelReplyAction();
 
-        injectM4SocialFinalStyles();
-        createM4SocialRefreshButton();
-        finalM4ProfileRefresh();
-    };
+            if (isMobile()) setMobileMenu(false);
+        }
+    });
 
-    injectM4SocialFinalStyles();
+    /* =====================================================
+       BACK BUTTON AND MOBILE NAVIGATION
+    ===================================================== */
 
-    console.log("M4 SOCIAL APP.JS PART 1-6 LOADED");
-   
+    window.addEventListener("popstate", () => {
+        if (isMobile() && mobileChatOpen) {
+            closeMobileChat();
+        }
+    });
+
+    window.addEventListener("beforeunload", () => {
+        try {
+            if (socket?.connected && currentUser) {
+                socket.emit("user_offline", {
+                    username: currentUser.username
+                });
+            }
+        } catch {}
+    });
+
+    /* =====================================================
+       START APP
+    ===================================================== */
+
+    async function startApp() {
+        if (initialized) return;
+
+        initialized = true;
+
+        showLoadingState();
+
+        const loggedIn = await loadCurrentUser();
+
+        if (!loggedIn) return;
+
+        updateCurrentUserUI();
+
+        connectSocket();
+
+        await loadFriends();
+        await loadFriendRequests();
+        await loadSocialFeed();
+
+        if (!isMobile()) {
+            removeClass(bodyElement(), "mobile-chat-open");
+            removeClass(bodyElement(), "sidebar-open");
+        }
+
+        updateMobileViewport();
+
+        console.log(
+            "[M4 CHAT] App started:",
+            currentUser.username
+        );
+    }
+
+    startApp();
+
+});
