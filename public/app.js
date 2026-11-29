@@ -378,13 +378,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (!file.type.startsWith("image/")) {
             setMessage(postFeedback, "Vui lòng chọn file ảnh.");
-            socialPostMedia.value = "";
+            if (socialPostMedia) socialPostMedia.value = "";
             return;
         }
 
         if (file.size > 7 * 1024 * 1024) {
             setMessage(postFeedback, "Ảnh quá lớn. Dung lượng tối đa 7MB.");
-            socialPostMedia.value = "";
+            if (socialPostMedia) socialPostMedia.value = "";
             return;
         }
 
@@ -504,7 +504,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 try {
                     await requestJSON(
-                        /api/posts/${encodeURIComponent(post.id)},
+                        `/api/posts/${encodeURIComponent(post.id)}`,
                         { method: "DELETE" }
                     );
 
@@ -721,15 +721,11 @@ document.addEventListener("DOMContentLoaded", () => {
         renderOwnProfilePosts();
     }
 
-    /* Tải lại bảng tin khi người dùng mở mục Bảng tin */
-
     document.querySelectorAll('[data-social-view="feed"]').forEach(button => {
         button.addEventListener("click", () => {
             loadSocialFeed();
         });
     });
-
-    /* Tải bài viết cá nhân khi mở Hồ sơ */
 
     document.querySelectorAll('[data-social-view="profile"]').forEach(button => {
         button.addEventListener("click", () => {
@@ -866,7 +862,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         rootElement().style.setProperty(
             "--m4-viewport-height",
-            ${viewport.height}px
+            `${viewport.height}px`
         );
 
         if (isMobile() && messageInput) {
@@ -972,7 +968,7 @@ document.addEventListener("DOMContentLoaded", () => {
             throw new Error(
                 data.error ||
                 data.message ||
-                HTTP ${response.status}
+                `HTTP ${response.status}`
             );
         }
 
@@ -1165,7 +1161,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (id && messages) {
                 const existing = messages.querySelector(
-                    [data-message-id="${CSS.escape(id)}"]
+                    `[data-message-id="${CSS.escape(id)}"]`
                 );
 
                 if (existing) return;
@@ -1206,7 +1202,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             typingBox.textContent = data.stopped
                 ? ""
-                : ${data.username} đang nhập...;
+                : `${data.username} đang nhập...`;
         });
 
         /* USER STATUS */
@@ -1337,7 +1333,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         try {
             const data = await requestJSON(
-                /api/friends/${encodeURIComponent(currentUser.username)}
+                `/api/friends/${encodeURIComponent(currentUser.username)}`
             );
 
             friends = Array.isArray(data.friends) ? data.friends : [];
@@ -1410,7 +1406,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         try {
             const data = await requestJSON(
-                /api/friend-requests/${encodeURIComponent(currentUser.username)}
+                `/api/friend-requests/${encodeURIComponent(currentUser.username)}`
             );
 
             friendRequestData = Array.isArray(data.incoming)
@@ -1495,7 +1491,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (messageInput) {
             messageInput.disabled = false;
-            messageInput.placeholder = Nhắn tin cho ${user.username}...;
+            messageInput.placeholder = `Nhắn tin cho ${user.username}...`;
         }
 
         if (sendButton) sendButton.disabled = true;
@@ -1578,7 +1574,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         try {
             const data = await requestJSON(
-                /api/messages?user=${encodeURIComponent(currentUser.username)}&with=${encodeURIComponent(currentChatUser.username)}
+                `/api/messages?user=${encodeURIComponent(currentUser.username)}&with=${encodeURIComponent(currentChatUser.username)}`
             );
 
             renderHistory(
@@ -1598,7 +1594,7 @@ document.addEventListener("DOMContentLoaded", () => {
         clearMessages();
 
         if (!history.length) {
-            if (welcome) {
+            if (welcome && messages) {
                 messages.appendChild(welcome);
                 welcome.style.display = "";
             }
@@ -1622,7 +1618,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const safeId = String(id);
 
         const existing = messages.querySelector(
-            [data-message-id="${CSS.escape(safeId)}"]
+            `[data-message-id="${CSS.escape(safeId)}"]`
         );
 
         if (existing) return;
@@ -1646,7 +1642,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const row = document.createElement("div");
 
-        row.className = message-row ${mine ? "mine" : "theirs"};
+        row.className = `message-row ${mine ? "mine" : "theirs"}`;
         row.dataset.messageId = safeId;
         row.dataset.username = username;
 
@@ -2077,7 +2073,7 @@ document.addEventListener("DOMContentLoaded", () => {
             });
 
             document.querySelectorAll(".settings-page").forEach(item => {
-                item.classList.toggle("hidden", item.id !== page-${page});
+                item.classList.toggle("hidden", item.id !== `page-${page}`);
             });
         });
     });
@@ -2299,13 +2295,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 try {
                     const data = await requestJSON(
-                        /api/user/${encodeURIComponent(username)}
+                        `/api/user/${encodeURIComponent(username)}`
                     );
 
                     if (data?.user) openChat(data.user);
 
                 } catch {
-                    alert(Không tìm thấy tài khoản "${username}".);
+                    alert(`Không tìm thấy tài khoản "${username}".`);
                 }
             });
         });
