@@ -3,12 +3,10 @@
 /* =========================================================
    M4 CHAT + M4 SOCIAL - APP.JS
    - Giữ chức năng M4 Chat gốc
-   - Đăng bài viết
-   - Đăng ảnh bài viết
-   - Xem trước ảnh
-   - Bảng tin
-   - Xóa bài viết
-   - Trang cá nhân và bài viết cá nhân
+   - Đăng bài viết, đăng ảnh bài viết, xem trước ảnh, bảng tin, xóa bài viết
+   - Trang cá nhân, tiểu sử/ảnh bìa, đếm bạn bè
+   - Tạo nhóm, danh sách nhóm, nhóm của tôi, chi tiết nhóm, thành viên,
+     tham gia / rời nhóm / xóa nhóm & đồng bộ real-time qua Socket.IO
 ========================================================= */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -92,6 +90,73 @@ document.addEventListener("DOMContentLoaded", () => {
     const socialProfileName = $("socialProfileName");
     const socialProfileBio = $("socialProfileBio");
     const socialProfilePosts = $("socialProfilePosts");
+    const socialProfileFriends = $("socialProfileFriends") || $("[data-social-friend-count]");
+
+    /* M4 SOCIAL GROUPS */
+
+    const groupsListEl =
+        $("groupsList") ||
+        $("socialGroupsList") ||
+        document.querySelector("[data-groups-list]");
+
+    const myGroupsListEl =
+        $("myGroupsList") ||
+        $("socialMyGroupsList") ||
+        document.querySelector("[data-my-groups-list]");
+
+    const groupFeedbackEl =
+        $("groupFeedback") ||
+        $("socialGroupFeedback") ||
+        document.querySelector("[data-group-feedback]");
+
+    const createGroupModal =
+        $("createGroupModal") ||
+        $("groupModal") ||
+        document.querySelector("[data-create-group-modal]");
+
+    const createGroupForm =
+        $("createGroupForm") ||
+        document.querySelector("[data-create-group-form]");
+
+    const groupNameInput =
+        $("groupName") ||
+        $("createGroupName") ||
+        document.querySelector("[data-group-name]");
+
+    const groupDescInput =
+        $("groupDescription") ||
+        $("groupDesc") ||
+        $("createGroupDesc") ||
+        document.querySelector("[data-group-description]");
+
+    const groupPrivacyInput =
+        $("groupPrivacy") ||
+        $("createGroupPrivacy") ||
+        document.querySelector("[data-group-privacy]");
+
+    const groupAvatarInput =
+        $("groupAvatar") ||
+        $("groupAvatarUpload") ||
+        document.querySelector("[data-group-avatar]");
+
+    const groupCoverInput =
+        $("groupCover") ||
+        $("groupCoverUpload") ||
+        document.querySelector("[data-group-cover]");
+
+    const submitCreateGroupBtn =
+        $("submitCreateGroup") ||
+        $("createGroupButton") ||
+        document.querySelector("[data-submit-create-group]");
+
+    const groupDetailModal =
+        $("groupDetailModal") ||
+        document.querySelector("[data-group-detail-modal]");
+
+    const groupDetailContainer =
+        $("groupDetailContainer") ||
+        $("groupDetail") ||
+        document.querySelector("[data-group-detail]");
 
     /* =====================================================
        STATE
@@ -119,6 +184,18 @@ document.addEventListener("DOMContentLoaded", () => {
     let socialPosts = [];
     let socialFeedLoading = false;
     let socialPreviewElement = null;
+
+    /* GROUPS STATE */
+
+    let allGroups = [];
+    let myGroups = [];
+    let activeGroup = null;
+    let activeGroupMembers = [];
+    let selectedGroupAvatar = "";
+    let selectedGroupCover = "";
+    let groupsLoading = false;
+    let fallbackCreateModal = null;
+    let fallbackDetailModal = null;
 
     /* =====================================================
        HELPERS
@@ -175,6 +252,38 @@ document.addEventListener("DOMContentLoaded", () => {
         } catch {
             return "";
         }
+    }
+
+    function readImageDataURL(file, maxBytes, onSuccess, onError) {
+        if (!file) return;
+
+        if (!file.type.startsWith("image/")) {
+            onError?.("Vui lòng chọn file ảnh.");
+            return;
+        }
+
+        if (file.size > maxBytes) {
+            const mb = Math.round(maxBytes / (1024 * 1024));
+            onError?.(`Ảnh quá lớn. Dung lượng tối đa ${mb}MB.`);
+            return;
+        }
+
+        const reader = new FileReader();
+
+        reader.onload = () => {
+            const result = String(reader.result || "");
+            if (!result.startsWith("data:image/")) {
+                onError?.("Không thể đọc ảnh.");
+                return;
+            }
+            onSuccess?.(result);
+        };
+
+        reader.onerror = () => {
+            onError?.("Không đọc được ảnh.");
+        };
+
+        reader.readAsDataURL(file);
     }
 
     /* =====================================================
@@ -240,7 +349,10 @@ document.addEventListener("DOMContentLoaded", () => {
             avatar: String(
                 currentUser.avatar ||
                 getInitial(currentUser.username)
-            )
+            ),
+            bio: String(currentUser.bio || ""),
+            cover: String(currentUser.cover || ""),
+            friendCount: Number(currentUser.friendCount ?? friends.length ?? 0)
         };
 
         window.M4Auth = Object.freeze(socialUser);
@@ -297,6 +409,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (socialProfileName) {
             socialProfileName.textContent = socialUser.username;
+        }
+
+        if (socialProfileBio) {
+            socialProfileBio.textContent = socialUser.bio || "Chưa có tiểu sử.";
+        }
+
+        if (socialProfileFriends) {
+            socialProfileFriends.textContent = String(socialUser.friendCount);
         }
     }
 
@@ -376,41 +496,21 @@ document.addEventListener("DOMContentLoaded", () => {
     function readSocialImage(file) {
         if (!file) return;
 
-        if (!file.type.startsWith("image/")) {
-            setMessage(postFeedback, "Vui lòng chọn file ảnh.");
-            if (socialPostMedia) socialPostMedia.value = "";
-            return;
-        }
-
-        if (file.size > 7 * 1024 * 1024) {
-            setMessage(postFeedback, "Ảnh quá lớn. Dung lượng tối đa 7MB.");
-            if (socialPostMedia) socialPostMedia.value = "";
-            return;
-        }
-
         setMessage(postFeedback, "Đang đọc ảnh...");
 
-        const reader = new FileReader();
-
-        reader.onload = () => {
-            const result = String(reader.result || "");
-
-            if (!result.startsWith("data:image/")) {
-                setMessage(postFeedback, "Không thể đọc ảnh.");
-                return;
+        readImageDataURL(
+            file,
+            7 * 1024 * 1024,
+            result => {
+                selectedPostImage = result;
+                showSocialPreview(result);
+                setMessage(postFeedback, "Đã chọn ảnh. Bạn có thể đăng bài.");
+            },
+            errMsg => {
+                if (socialPostMedia) socialPostMedia.value = "";
+                setMessage(postFeedback, errMsg);
             }
-
-            selectedPostImage = result;
-            showSocialPreview(result);
-
-            setMessage(postFeedback, "Đã chọn ảnh. Bạn có thể đăng bài.");
-        };
-
-        reader.onerror = () => {
-            setMessage(postFeedback, "Không đọc được ảnh.");
-        };
-
-        reader.readAsDataURL(file);
+        );
     }
 
     socialPostMedia?.addEventListener("change", () => {
@@ -483,7 +583,12 @@ document.addEventListener("DOMContentLoaded", () => {
             article.appendChild(imageBox);
         }
 
-        if (post.mine) {
+        const canDelete = Boolean(
+            post.mine ||
+            (currentUser && normalize(post.username) === normalize(currentUser.username))
+        );
+
+        if (canDelete) {
             const actions = document.createElement("div");
             actions.className = "social-post-actions";
 
@@ -714,8 +819,17 @@ document.addEventListener("DOMContentLoaded", () => {
             socialProfileName.textContent = currentUser.username;
         }
 
-        if (socialProfileBio && !socialProfileBio.textContent.trim()) {
-            socialProfileBio.textContent = "Chưa có tiểu sử.";
+        if (socialProfileBio) {
+            socialProfileBio.textContent =
+                currentUser.bio ||
+                socialProfileBio.textContent.trim() ||
+                "Chưa có tiểu sử.";
+        }
+
+        if (socialProfileFriends) {
+            socialProfileFriends.textContent = String(
+                currentUser.friendCount ?? friends.length ?? 0
+            );
         }
 
         renderOwnProfilePosts();
@@ -732,6 +846,647 @@ document.addEventListener("DOMContentLoaded", () => {
             updateSocialProfile();
             loadSocialFeed();
         });
+    });
+
+    document.querySelectorAll('[data-social-view="groups"], [data-social-tab="groups"]').forEach(button => {
+        button.addEventListener("click", () => {
+            loadGroupsData();
+        });
+    });
+
+    document.querySelectorAll('[data-social-view="my-groups"], [data-social-tab="my-groups"]').forEach(button => {
+        button.addEventListener("click", () => {
+            loadGroupsData();
+        });
+    });
+
+    /* =====================================================
+       M4 SOCIAL GROUPS - MODALS & RENDER
+    ===================================================== */
+
+    function ensureFallbackCreateGroupModal() {
+        if (createGroupModal) return createGroupModal;
+        if (fallbackCreateModal) return fallbackCreateModal;
+
+        const modal = document.createElement("div");
+        modal.id = "m4FallbackCreateGroupModal";
+        modal.className = "modal hidden";
+        modal.innerHTML = `
+            <div class="modal-card" style="max-width:440px;background:var(--panel, #1e1f22);color:var(--text, #fff);padding:20px;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.45);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                    <h3 style="margin:0;font-size:18px;">Tạo nhóm mới</h3>
+                    <button type="button" data-close-create-group style="background:none;border:none;color:inherit;font-size:22px;cursor:pointer;">×</button>
+                </div>
+                <form data-fallback-group-form style="display:flex;flex-direction:column;gap:12px;">
+                    <div>
+                        <label style="display:block;font-size:13px;margin-bottom:4px;">Tên nhóm *</label>
+                        <input type="text" name="name" required maxlength="80" placeholder="Nhập tên nhóm..." style="width:100%;padding:9px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit;box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:13px;margin-bottom:4px;">Quyền riêng tư</label>
+                        <select name="privacy" style="width:100%;padding:9px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:var(--panel, #1e1f22);color:inherit;box-sizing:border-box;">
+                            <option value="public">Công khai (Public)</option>
+                            <option value="private">Riêng tư (Private)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:13px;margin-bottom:4px;">Mô tả</label>
+                        <textarea name="description" rows="3" maxlength="1000" placeholder="Giới thiệu về nhóm..." style="width:100%;padding:9px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit;box-sizing:border-box;resize:vertical;"></textarea>
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:13px;margin-bottom:4px;">Ảnh đại diện nhóm (tùy chọn)</label>
+                        <input type="file" name="avatarFile" accept="image/*" style="font-size:12px;">
+                    </div>
+                    <div data-fallback-group-msg style="font-size:13px;min-height:18px;color:#f87171;"></div>
+                    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+                        <button type="button" data-close-create-group style="padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;cursor:pointer;">Hủy</button>
+                        <button type="submit" style="padding:8px 16px;border-radius:8px;border:none;background:#5865f2;color:#fff;font-weight:600;cursor:pointer;">Tạo nhóm</button>
+                    </div>
+                </form>
+            </div>
+        `;
+
+        modal.style.cssText =
+            "position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.65);padding:16px;";
+
+        modal.addEventListener("click", event => {
+            if (
+                event.target === modal ||
+                event.target.closest("[data-close-create-group]")
+            ) {
+                closeCreateGroupModal();
+            }
+        });
+
+        const avatarFileInput = modal.querySelector('input[name="avatarFile"]');
+        const msgBox = modal.querySelector("[data-fallback-group-msg]");
+
+        avatarFileInput?.addEventListener("change", () => {
+            const file = avatarFileInput.files?.[0];
+            if (!file) {
+                selectedGroupAvatar = "";
+                return;
+            }
+            readImageDataURL(
+                file,
+                7 * 1024 * 1024,
+                url => {
+                    selectedGroupAvatar = url;
+                    setMessage(msgBox, "");
+                },
+                err => {
+                    avatarFileInput.value = "";
+                    selectedGroupAvatar = "";
+                    setMessage(msgBox, err);
+                }
+            );
+        });
+
+        const form = modal.querySelector("[data-fallback-group-form]");
+        form?.addEventListener("submit", async event => {
+            event.preventDefault();
+            const fd = new FormData(form);
+            const name = String(fd.get("name") || "").trim();
+            const privacy = String(fd.get("privacy") || "public");
+            const description = String(fd.get("description") || "").trim();
+            const submitBtn = form.querySelector('button[type="submit"]');
+
+            if (name.length < 2) {
+                setMessage(msgBox, "Tên nhóm phải có ít nhất 2 ký tự.");
+                return;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = "Đang tạo...";
+            }
+            setMessage(msgBox, "");
+
+            try {
+                await submitCreateGroup({
+                    name,
+                    privacy,
+                    description,
+                    avatar: selectedGroupAvatar,
+                    cover: selectedGroupCover
+                });
+                form.reset();
+                selectedGroupAvatar = "";
+                selectedGroupCover = "";
+                closeCreateGroupModal();
+            } catch (error) {
+                setMessage(msgBox, error.message || "Không thể tạo nhóm.");
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = "Tạo nhóm";
+                }
+            }
+        });
+
+        document.body.appendChild(modal);
+        fallbackCreateModal = modal;
+        return modal;
+    }
+
+    function openCreateGroupModal() {
+        const modal = ensureFallbackCreateGroupModal();
+        modal.classList.remove("hidden");
+        if (modal === fallbackCreateModal) {
+            modal.style.display = "flex";
+        }
+        setMobileMenu(false);
+        const input =
+            groupNameInput ||
+            modal.querySelector('input[name="name"]');
+        input?.focus();
+    }
+
+    function closeCreateGroupModal() {
+        if (createGroupModal) {
+            createGroupModal.classList.add("hidden");
+        }
+        if (fallbackCreateModal) {
+            fallbackCreateModal.classList.add("hidden");
+            fallbackCreateModal.style.display = "none";
+        }
+    }
+
+    function ensureFallbackDetailModal() {
+        if (groupDetailModal) {
+            return { modal: groupDetailModal, box: groupDetailContainer || groupDetailModal };
+        }
+        if (fallbackDetailModal) {
+            return {
+                modal: fallbackDetailModal,
+                box: fallbackDetailModal.querySelector("[data-detail-body]")
+            };
+        }
+
+        const modal = document.createElement("div");
+        modal.id = "m4FallbackGroupDetailModal";
+        modal.className = "modal hidden";
+        modal.style.cssText =
+            "position:fixed;inset:0;z-index:9999;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.65);padding:16px;";
+        modal.innerHTML = `
+            <div style="width:100%;max-width:520px;max-height:86vh;overflow-y:auto;background:var(--panel, #1e1f22);color:var(--text, #fff);padding:20px;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.45);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                    <h3 style="margin:0;font-size:18px;">Chi tiết nhóm</h3>
+                    <button type="button" data-close-group-detail style="background:none;border:none;color:inherit;font-size:22px;cursor:pointer;">×</button>
+                </div>
+                <div data-detail-body></div>
+            </div>
+        `;
+
+        modal.addEventListener("click", event => {
+            if (
+                event.target === modal ||
+                event.target.closest("[data-close-group-detail]")
+            ) {
+                closeGroupDetailModal();
+            }
+        });
+
+        document.body.appendChild(modal);
+        fallbackDetailModal = modal;
+        return {
+            modal,
+            box: modal.querySelector("[data-detail-body]")
+        };
+    }
+
+    function closeGroupDetailModal() {
+        activeGroup = null;
+        activeGroupMembers = [];
+        if (groupDetailModal) {
+            groupDetailModal.classList.add("hidden");
+        }
+        if (fallbackDetailModal) {
+            fallbackDetailModal.classList.add("hidden");
+            fallbackDetailModal.style.display = "none";
+        }
+    }
+
+    function renderGroupDetail(group, members = []) {
+        const { modal, box } = ensureFallbackDetailModal();
+        if (!box || !group) return;
+
+        const isOwner = Boolean(
+            group.isOwner ||
+            (currentUser && normalize(group.owner) === normalize(currentUser.username))
+        );
+
+        const memberRows = members.length
+            ? members.map(m => `
+                <li style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08);">
+                    <span><strong>${escapeHTML(m.username)}</strong> <small style="opacity:.7;">(${escapeHTML(m.role || "member")})</small></span>
+                    <span style="font-size:12px;opacity:.8;">${m.online ? "Đang hoạt động" : "Offline"}</span>
+                </li>
+            `).join("")
+            : `<li style="opacity:.7;padding:6px 0;">Chưa có danh sách thành viên.</li>`;
+
+        let actionButtonsHTML = "";
+        if (isOwner) {
+            actionButtonsHTML = `
+                <button type="button" data-group-delete="${escapeHTML(group.id)}" style="padding:8px 14px;border-radius:8px;border:none;background:#ef4444;color:#fff;font-weight:600;cursor:pointer;">Xóa nhóm</button>
+            `;
+        } else if (group.isMember) {
+            actionButtonsHTML = `
+                <button type="button" data-group-leave="${escapeHTML(group.id)}" style="padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit;cursor:pointer;">Rời nhóm</button>
+            `;
+        } else if (group.privacy !== "private") {
+            actionButtonsHTML = `
+                <button type="button" data-group-join="${escapeHTML(group.id)}" style="padding:8px 14px;border-radius:8px;border:none;background:#5865f2;color:#fff;font-weight:600;cursor:pointer;">Tham gia nhóm</button>
+            `;
+        } else {
+            actionButtonsHTML = `<span style="font-size:13px;opacity:.75;">Nhóm riêng tư</span>`;
+        }
+
+        box.innerHTML = `
+            ${group.cover && isImageAvatar(group.cover) ? `
+                <div style="margin-bottom:12px;border-radius:10px;overflow:hidden;max-height:150px;">
+                    <img src="${escapeHTML(group.cover)}" alt="Ảnh bìa nhóm" style="width:100%;height:150px;object-fit:cover;display:block;">
+                </div>
+            ` : ""}
+            <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px;">
+                <div style="width:48px;height:48px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;">
+                    ${renderAvatar(group.avatar, group.name)}
+                </div>
+                <div>
+                    <div style="font-size:17px;font-weight:700;">${escapeHTML(group.name)}</div>
+                    <div style="font-size:12px;opacity:.75;">
+                        Chủ nhóm: ${escapeHTML(group.owner || "—")} ·
+                        ${group.privacy === "private" ? "Riêng tư" : "Công khai"} ·
+                        ${Number(group.memberCount || 0)} thành viên
+                    </div>
+                </div>
+            </div>
+            <p style="margin:0 0 14px;font-size:14px;line-height:1.45;white-space:pre-line;">${escapeHTML(group.description || "Chưa có mô tả.")}</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
+                ${actionButtonsHTML}
+            </div>
+            <div>
+                <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Thành viên (${members.length})</div>
+                <ul style="list-style:none;margin:0;padding:0;">${memberRows}</ul>
+            </div>
+        `;
+
+        modal.classList.remove("hidden");
+        if (modal === fallbackDetailModal) {
+            modal.style.display = "flex";
+        }
+    }
+
+    function createGroupCardElement(group) {
+        const card = document.createElement("div");
+        card.className = "social-group-card";
+        card.dataset.groupId = String(group.id || "");
+        card.style.cssText =
+            "border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:12px;";
+
+        const isOwner = Boolean(
+            group.isOwner ||
+            (currentUser && normalize(group.owner) === normalize(currentUser.username))
+        );
+
+        let actionBtn = "";
+        if (isOwner) {
+            actionBtn = `<button type="button" class="group-action-btn danger" data-group-delete="${escapeHTML(group.id)}" style="padding:6px 10px;border-radius:7px;border:none;background:#ef4444;color:#fff;cursor:pointer;">Xóa</button>`;
+        } else if (group.isMember) {
+            actionBtn = `<button type="button" class="group-action-btn" data-group-leave="${escapeHTML(group.id)}" style="padding:6px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit;cursor:pointer;">Rời nhóm</button>`;
+        } else if (group.privacy !== "private") {
+            actionBtn = `<button type="button" class="group-action-btn primary" data-group-join="${escapeHTML(group.id)}" style="padding:6px 10px;border-radius:7px;border:none;background:#5865f2;color:#fff;cursor:pointer;">Tham gia</button>`;
+        }
+
+        card.innerHTML = `
+            <div style="display:flex;gap:10px;align-items:center;min-width:0;flex:1;cursor:pointer;" data-group-open="${escapeHTML(group.id)}">
+                <div style="width:42px;height:42px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);flex-shrink:0;">
+                    ${renderAvatar(group.avatar, group.name)}
+                </div>
+                <div style="min-width:0;">
+                    <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(group.name)}</div>
+                    <small style="opacity:.75;display:block;">
+                        ${group.privacy === "private" ? "Riêng tư" : "Công khai"} · ${Number(group.memberCount || 0)} thành viên · Chủ: ${escapeHTML(group.owner || "")}
+                    </small>
+                </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-shrink:0;">
+                <button type="button" data-group-open="${escapeHTML(group.id)}" style="padding:6px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;cursor:pointer;">Xem</button>
+                ${actionBtn}
+            </div>
+        `;
+
+        return card;
+    }
+
+    function renderGroupsLists() {
+        if (groupsListEl) {
+            groupsListEl.innerHTML = "";
+            if (!allGroups.length) {
+                groupsListEl.textContent = "Chưa có nhóm nào.";
+            } else {
+                allGroups.forEach(group => {
+                    groupsListEl.appendChild(createGroupCardElement(group));
+                });
+            }
+        }
+
+        if (myGroupsListEl) {
+            myGroupsListEl.innerHTML = "";
+            if (!myGroups.length) {
+                myGroupsListEl.textContent = "Bạn chưa tham gia nhóm nào.";
+            } else {
+                myGroups.forEach(group => {
+                    myGroupsListEl.appendChild(createGroupCardElement(group));
+                });
+            }
+        }
+    }
+
+    /* =====================================================
+       M4 SOCIAL GROUPS - API ACTIONS
+    ===================================================== */
+
+    async function loadGroupsData() {
+        if (!currentUser || groupsLoading) return;
+        groupsLoading = true;
+
+        try {
+            const [publicRes, mineRes] = await Promise.all([
+                requestJSON("/api/groups"),
+                requestJSON("/api/my-groups")
+            ]);
+
+            allGroups = Array.isArray(publicRes.groups) ? publicRes.groups : [];
+            myGroups = Array.isArray(mineRes.groups) ? mineRes.groups : [];
+            renderGroupsLists();
+        } catch (error) {
+            console.error("[GROUPS]", error);
+            setMessage(groupFeedbackEl, error.message || "Không thể tải danh sách nhóm.");
+        } finally {
+            groupsLoading = false;
+        }
+    }
+
+    async function submitCreateGroup(payload) {
+        const data = await requestJSON("/api/groups", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+
+        if (data.group) {
+            if (!allGroups.some(g => String(g.id) === String(data.group.id))) {
+                allGroups.unshift(data.group);
+            }
+            if (!myGroups.some(g => String(g.id) === String(data.group.id))) {
+                myGroups.unshift(data.group);
+            }
+            renderGroupsLists();
+        } else {
+            await loadGroupsData();
+        }
+
+        setMessage(groupFeedbackEl, data.message || "Tạo nhóm thành công.");
+        return data;
+    }
+
+    async function openGroupDetail(groupId) {
+        if (!groupId) return;
+        try {
+            const [detailRes, membersRes] = await Promise.all([
+                requestJSON(`/api/groups/${encodeURIComponent(groupId)}`),
+                requestJSON(`/api/groups/${encodeURIComponent(groupId)}/members`).catch(() => ({ members: [] }))
+            ]);
+
+            activeGroup = detailRes.group || null;
+            activeGroupMembers = Array.isArray(membersRes.members) ? membersRes.members : [];
+
+            if (activeGroup) {
+                renderGroupDetail(activeGroup, activeGroupMembers);
+            }
+        } catch (error) {
+            alert(error.message || "Không thể mở chi tiết nhóm.");
+        }
+    }
+
+    async function joinGroupById(groupId) {
+        if (!groupId) return;
+        try {
+            const data = await requestJSON(
+                `/api/groups/${encodeURIComponent(groupId)}/join`,
+                { method: "POST" }
+            );
+            setMessage(groupFeedbackEl, data.message || "Đã tham gia nhóm.");
+            await loadGroupsData();
+            if (activeGroup && String(activeGroup.id) === String(groupId)) {
+                await openGroupDetail(groupId);
+            }
+        } catch (error) {
+            alert(error.message || "Không thể tham gia nhóm.");
+        }
+    }
+
+    async function leaveGroupById(groupId) {
+        if (!groupId) return;
+        try {
+            const data = await requestJSON(
+                `/api/groups/${encodeURIComponent(groupId)}/leave`,
+                { method: "POST" }
+            );
+            setMessage(groupFeedbackEl, data.message || "Đã rời nhóm.");
+            await loadGroupsData();
+            if (activeGroup && String(activeGroup.id) === String(groupId)) {
+                await openGroupDetail(groupId);
+            }
+        } catch (error) {
+            alert(error.message || "Không thể rời nhóm.");
+        }
+    }
+
+    async function deleteGroupById(groupId) {
+        if (!groupId) return;
+        if (!window.confirm("Bạn có chắc muốn xóa nhóm này không?")) return;
+
+        try {
+            const data = await requestJSON(
+                `/api/groups/${encodeURIComponent(groupId)}`,
+                { method: "DELETE" }
+            );
+            setMessage(groupFeedbackEl, data.message || "Đã xóa nhóm.");
+            allGroups = allGroups.filter(g => String(g.id) !== String(groupId));
+            myGroups = myGroups.filter(g => String(g.id) !== String(groupId));
+            renderGroupsLists();
+            if (activeGroup && String(activeGroup.id) === String(groupId)) {
+                closeGroupDetailModal();
+            }
+        } catch (error) {
+            alert(error.message || "Không thể xóa nhóm.");
+        }
+    }
+
+    /* Gắn sự kiện cho nút tạo nhóm / form tạo nhóm / hành động nhóm */
+
+    groupAvatarInput?.addEventListener("change", () => {
+        const file = groupAvatarInput.files?.[0];
+        if (!file) {
+            selectedGroupAvatar = "";
+            return;
+        }
+        readImageDataURL(
+            file,
+            7 * 1024 * 1024,
+            url => {
+                selectedGroupAvatar = url;
+                setMessage(groupFeedbackEl, "");
+            },
+            err => {
+                groupAvatarInput.value = "";
+                selectedGroupAvatar = "";
+                setMessage(groupFeedbackEl, err);
+            }
+        );
+    });
+
+    groupCoverInput?.addEventListener("change", () => {
+        const file = groupCoverInput.files?.[0];
+        if (!file) {
+            selectedGroupCover = "";
+            return;
+        }
+        readImageDataURL(
+            file,
+            10 * 1024 * 1024,
+            url => {
+                selectedGroupCover = url;
+                setMessage(groupFeedbackEl, "");
+            },
+            err => {
+                groupCoverInput.value = "";
+                selectedGroupCover = "";
+                setMessage(groupFeedbackEl, err);
+            }
+        );
+    });
+
+    createGroupForm?.addEventListener("submit", async event => {
+        event.preventDefault();
+        const name = (groupNameInput?.value || "").trim();
+        const description = (groupDescInput?.value || "").trim();
+        const privacy = groupPrivacyInput?.value || "public";
+
+        if (name.length < 2) {
+            setMessage(groupFeedbackEl, "Tên nhóm phải có ít nhất 2 ký tự.");
+            return;
+        }
+
+        if (submitCreateGroupBtn) {
+            submitCreateGroupBtn.disabled = true;
+            submitCreateGroupBtn.textContent = "Đang tạo...";
+        }
+
+        try {
+            await submitCreateGroup({
+                name,
+                description,
+                privacy,
+                avatar: selectedGroupAvatar,
+                cover: selectedGroupCover
+            });
+            createGroupForm.reset();
+            selectedGroupAvatar = "";
+            selectedGroupCover = "";
+            closeCreateGroupModal();
+        } catch (error) {
+            setMessage(groupFeedbackEl, error.message || "Không thể tạo nhóm.");
+        } finally {
+            if (submitCreateGroupBtn) {
+                submitCreateGroupBtn.disabled = false;
+                submitCreateGroupBtn.textContent = "Tạo nhóm";
+            }
+        }
+    });
+
+    submitCreateGroupBtn?.addEventListener("click", async () => {
+        if (createGroupForm) return;
+        const name = (groupNameInput?.value || "").trim();
+        const description = (groupDescInput?.value || "").trim();
+        const privacy = groupPrivacyInput?.value || "public";
+
+        if (name.length < 2) {
+            setMessage(groupFeedbackEl, "Tên nhóm phải có ít nhất 2 ký tự.");
+            return;
+        }
+
+        submitCreateGroupBtn.disabled = true;
+        submitCreateGroupBtn.textContent = "Đang tạo...";
+
+        try {
+            await submitCreateGroup({
+                name,
+                description,
+                privacy,
+                avatar: selectedGroupAvatar,
+                cover: selectedGroupCover
+            });
+            if (groupNameInput) groupNameInput.value = "";
+            if (groupDescInput) groupDescInput.value = "";
+            selectedGroupAvatar = "";
+            selectedGroupCover = "";
+            closeCreateGroupModal();
+        } catch (error) {
+            setMessage(groupFeedbackEl, error.message || "Không thể tạo nhóm.");
+        } finally {
+            submitCreateGroupBtn.disabled = false;
+            submitCreateGroupBtn.textContent = "Tạo nhóm";
+        }
+    });
+
+    document.addEventListener("click", event => {
+        const openCreateTrigger = event.target.closest(
+            "#openCreateGroup, #createGroupBtn, [data-open-create-group], [data-create-group]"
+        );
+        if (openCreateTrigger) {
+            event.preventDefault();
+            openCreateGroupModal();
+            return;
+        }
+
+        const closeCreateTrigger = event.target.closest(
+            "#closeCreateGroup, [data-close-create-group]"
+        );
+        if (closeCreateTrigger) {
+            event.preventDefault();
+            closeCreateGroupModal();
+            return;
+        }
+
+        const openGroupTrigger = event.target.closest("[data-group-open]");
+        if (openGroupTrigger) {
+            event.preventDefault();
+            openGroupDetail(openGroupTrigger.dataset.groupOpen);
+            return;
+        }
+
+        const joinGroupTrigger = event.target.closest("[data-group-join]");
+        if (joinGroupTrigger) {
+            event.preventDefault();
+            joinGroupById(joinGroupTrigger.dataset.groupJoin);
+            return;
+        }
+
+        const leaveGroupTrigger = event.target.closest("[data-group-leave]");
+        if (leaveGroupTrigger) {
+            event.preventDefault();
+            leaveGroupById(leaveGroupTrigger.dataset.groupLeave);
+            return;
+        }
+
+        const deleteGroupTrigger = event.target.closest("[data-group-delete]");
+        if (deleteGroupTrigger) {
+            event.preventDefault();
+            deleteGroupById(deleteGroupTrigger.dataset.groupDelete);
+        }
     });
 
     /* =====================================================
@@ -996,7 +1751,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
             currentUser = {
                 username: String(data.user.username),
-                avatar: data.user.avatar || getInitial(data.user.username)
+                avatar: data.user.avatar || getInitial(data.user.username),
+                bio: data.user.bio || "",
+                cover: data.user.cover || "",
+                friendCount: Number(data.user.friendCount ?? 0)
             };
 
             updateCurrentUserUI();
@@ -1055,6 +1813,7 @@ document.addEventListener("DOMContentLoaded", () => {
             loadFriends();
             loadFriendRequests();
             loadSocialFeed();
+            loadGroupsData();
 
             if (currentChatUser) requestHistory();
         });
@@ -1106,6 +1865,96 @@ document.addEventListener("DOMContentLoaded", () => {
 
             renderSocialFeed();
             renderOwnProfilePosts();
+        });
+
+        socket.on("profile_updated", data => {
+            if (!data || !data.username) return;
+
+            if (data.avatar) {
+                updateUserAvatar(data.username, data.avatar);
+            }
+
+            if (currentUser && normalize(currentUser.username) === normalize(data.username)) {
+                currentUser = {
+                    ...currentUser,
+                    avatar: data.avatar || currentUser.avatar,
+                    bio: data.bio !== undefined ? data.bio : currentUser.bio,
+                    cover: data.cover !== undefined ? data.cover : currentUser.cover
+                };
+                updateCurrentUserUI();
+            }
+
+            if (currentChatUser && normalize(currentChatUser.username) === normalize(data.username)) {
+                currentChatUser = {
+                    ...currentChatUser,
+                    avatar: data.avatar || currentChatUser.avatar,
+                    bio: data.bio !== undefined ? data.bio : currentChatUser.bio,
+                    cover: data.cover !== undefined ? data.cover : currentChatUser.cover
+                };
+                updateChatHeader();
+                updateProfile();
+            }
+        });
+
+        /* GROUP EVENTS */
+
+        socket.on("group_created", group => {
+            if (!group || !group.id) return;
+            if (group.privacy === "private" && !group.isMember) return;
+
+            if (!allGroups.some(g => String(g.id) === String(group.id))) {
+                allGroups.unshift(group);
+            }
+            if (group.isMember && !myGroups.some(g => String(g.id) === String(group.id))) {
+                myGroups.unshift(group);
+            }
+            renderGroupsLists();
+        });
+
+        socket.on("group_member_joined", data => {
+            if (!data?.groupId) return;
+            allGroups = allGroups.map(g =>
+                String(g.id) === String(data.groupId)
+                    ? { ...g, memberCount: Number(data.memberCount ?? g.memberCount ?? 0) }
+                    : g
+            );
+            myGroups = myGroups.map(g =>
+                String(g.id) === String(data.groupId)
+                    ? { ...g, memberCount: Number(data.memberCount ?? g.memberCount ?? 0) }
+                    : g
+            );
+            renderGroupsLists();
+            if (activeGroup && String(activeGroup.id) === String(data.groupId)) {
+                openGroupDetail(data.groupId);
+            }
+        });
+
+        socket.on("group_member_left", data => {
+            if (!data?.groupId) return;
+            allGroups = allGroups.map(g =>
+                String(g.id) === String(data.groupId)
+                    ? { ...g, memberCount: Number(data.memberCount ?? g.memberCount ?? 0) }
+                    : g
+            );
+            myGroups = myGroups.map(g =>
+                String(g.id) === String(data.groupId)
+                    ? { ...g, memberCount: Number(data.memberCount ?? g.memberCount ?? 0) }
+                    : g
+            );
+            renderGroupsLists();
+            if (activeGroup && String(activeGroup.id) === String(data.groupId)) {
+                openGroupDetail(data.groupId);
+            }
+        });
+
+        socket.on("group_deleted", data => {
+            if (!data?.id) return;
+            allGroups = allGroups.filter(g => String(g.id) !== String(data.id));
+            myGroups = myGroups.filter(g => String(g.id) !== String(data.id));
+            renderGroupsLists();
+            if (activeGroup && String(activeGroup.id) === String(data.id)) {
+                closeGroupDetailModal();
+            }
         });
 
         /* PRIVATE MESSAGE */
@@ -1243,14 +2092,26 @@ document.addEventListener("DOMContentLoaded", () => {
             setMessage(friendMessage, data?.error || "Không thể gửi lời mời.");
         });
 
-        socket.on("friend_request_accepted", () => {
+        socket.on("friend_request_accepted", data => {
+            if (typeof data?.friendCount === "number" && currentUser) {
+                currentUser.friendCount = data.friendCount;
+            }
             loadFriends();
             loadFriendRequests();
+            updateSocialProfile();
             setMessage(friendMessage, "Đã trở thành bạn bè.");
         });
 
         socket.on("friend_request_rejected", () => {
             loadFriendRequests();
+        });
+
+        socket.on("friend_removed", data => {
+            if (typeof data?.friendCount === "number" && currentUser) {
+                currentUser.friendCount = data.friendCount;
+            }
+            loadFriends();
+            updateSocialProfile();
         });
 
         /* USER AVATAR */
@@ -1300,6 +2161,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             loadFriends();
             loadFriendRequests();
+            loadGroupsData();
 
             setMessage(usernameMessage, "Đổi username thành công.");
         });
@@ -1337,7 +2199,11 @@ document.addEventListener("DOMContentLoaded", () => {
             );
 
             friends = Array.isArray(data.friends) ? data.friends : [];
+            if (typeof data.friendCount === "number") {
+                currentUser.friendCount = data.friendCount;
+            }
             renderFriends();
+            updateSocialProfile();
 
         } catch (error) {
             console.error("[FRIENDS]", error);
@@ -1771,44 +2637,29 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        if (!file.type.startsWith("image/")) {
-            alert("Vui lòng chọn file ảnh.");
-            return;
-        }
+        readImageDataURL(
+            file,
+            7 * 1024 * 1024,
+            image => {
+                socket.emit("private_message", {
+                    id: createClientID(),
+                    to: currentChatUser.username,
+                    text: "",
+                    image,
+                    time: Date.now(),
 
-        if (file.size > 7 * 1024 * 1024) {
-            alert("Ảnh quá lớn. Tối đa 7MB.");
-            return;
-        }
+                    reply: replyingTo
+                        ? {
+                            username: replyingTo.username || "",
+                            text: String(replyingTo.text || "").slice(0, 1000)
+                        }
+                        : null
+                });
 
-        const reader = new FileReader();
-
-        reader.onload = () => {
-            const image = String(reader.result || "");
-
-            socket.emit("private_message", {
-                id: createClientID(),
-                to: currentChatUser.username,
-                text: "",
-                image,
-                time: Date.now(),
-
-                reply: replyingTo
-                    ? {
-                        username: replyingTo.username || "",
-                        text: String(replyingTo.text || "").slice(0, 1000)
-                    }
-                    : null
-            });
-
-            cancelReplyAction();
-        };
-
-        reader.onerror = () => {
-            alert("Không đọc được ảnh.");
-        };
-
-        reader.readAsDataURL(file);
+                cancelReplyAction();
+            },
+            err => alert(err)
+        );
     }
 
     /* =====================================================
@@ -1961,7 +2812,7 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
-        socket.emit("friend_request", { username });
+        socket.emit("friend_request", { username, to: username });
     }
 
     sendFriendRequest?.addEventListener("click", sendFriend);
@@ -2110,6 +2961,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 updateCurrentUserUI();
                 loadSocialFeed();
+                loadGroupsData();
             }
 
             setMessage(
@@ -2142,33 +2994,17 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (!file) return;
 
-        if (!file.type.startsWith("image/")) {
-            alert("Vui lòng chọn file ảnh.");
-            avatarUpload.value = "";
-            return;
-        }
+        readImageDataURL(
+            file,
+            7 * 1024 * 1024,
+            avatar => {
+                currentUser.avatar = avatar;
+                updateCurrentUserUI();
+                updateAvatar(avatar);
+            },
+            err => alert(err)
+        );
 
-        if (file.size > 7 * 1024 * 1024) {
-            alert("Avatar tối đa 7MB.");
-            avatarUpload.value = "";
-            return;
-        }
-
-        const reader = new FileReader();
-
-        reader.onload = () => {
-            const avatar = String(reader.result || "");
-
-            currentUser.avatar = avatar;
-            updateCurrentUserUI();
-            updateAvatar(avatar);
-        };
-
-        reader.onerror = () => {
-            alert("Không đọc được ảnh.");
-        };
-
-        reader.readAsDataURL(file);
         avatarUpload.value = "";
     });
 
@@ -2315,6 +3151,8 @@ document.addEventListener("DOMContentLoaded", () => {
         if (event.key === "Escape") {
             addFriendModal?.classList.add("hidden");
             settingsModal?.classList.add("hidden");
+            closeCreateGroupModal();
+            closeGroupDetailModal();
 
             cancelReplyAction();
 
@@ -2364,6 +3202,7 @@ document.addEventListener("DOMContentLoaded", () => {
         await loadFriends();
         await loadFriendRequests();
         await loadSocialFeed();
+        await loadGroupsData();
 
         if (!isMobile()) {
             removeClass(bodyElement(), "mobile-chat-open");
