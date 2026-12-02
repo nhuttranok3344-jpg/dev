@@ -54,17 +54,17 @@ const io = new Server(server, {
         credentials: true,
         methods: ["GET", "POST"]
     },
-    maxHttpBufferSize: 50 * 1024 * 1024
+    maxHttpBufferSize: 100 * 1024 * 1024
 });
 
 /* =========================================================
    EXPRESS
 ========================================================= */
 
-app.use(express.json({ limit: "50mb" }));
+app.use(express.json({ limit: "100mb" }));
 app.use(express.urlencoded({
     extended: true,
-    limit: "50mb"
+    limit: "100mb"
 }));
 app.use(cookieParser());
 app.use(express.static(PUBLIC_DIR));
@@ -105,21 +105,21 @@ function cleanText(value, max = 1000) {
     return value.trim().slice(0, max);
 }
 
-function validImage(value, max = 14 * 1024 * 1024) {
+function validImage(value, max = 20 * 1024 * 1024) {
     return (
         typeof value === "string" &&
         value.length > 0 &&
         value.length <= max &&
-        /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(value)
+        /^data:image\/[a-z0-9.+-]+(?:;[^,]+)?;base64,/i.test(value)
     );
 }
 
-function validVideo(value, max = 45 * 1024 * 1024) {
+function validVideo(value, max = 70 * 1024 * 1024) {
     return (
         typeof value === "string" &&
         value.length > 0 &&
         value.length <= max &&
-        /^data:video\/(mp4|webm|ogg|quicktime|x-matroska);base64,/i.test(value)
+        /^data:video\/[a-z0-9.+-]+(?:;[^,]+)?;base64,/i.test(value)
     );
 }
 
@@ -139,7 +139,7 @@ function emptyReactionCounts() {
 }
 
 /* =========================================================
-   DATABASE INIT (GIỮ NGUYÊN DỮ LIỆU CŨ + MỞ RỘNG CỘT/BẢNG MỚI)
+   DATABASE INIT (GIỮ NGUYÊN DỮ LIỆU CŨ + MIGRATE CỘT MỚI)
 ========================================================= */
 
 async function initDatabase() {
@@ -300,6 +300,11 @@ async function initDatabase() {
     `);
 
     await pool.query(`
+        ALTER TABLE group_members
+        ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'member'
+    `);
+
+    await pool.query(`
         CREATE INDEX IF NOT EXISTS idx_group_members_group
         ON group_members(group_id, joined_at)
     `);
@@ -343,6 +348,16 @@ async function initDatabase() {
     `);
 
     await pool.query(`
+        ALTER TABLE post_reactions
+        ADD COLUMN IF NOT EXISTS type VARCHAR(20) NOT NULL DEFAULT 'like'
+    `);
+
+    await pool.query(`
+        ALTER TABLE post_reactions
+        ADD COLUMN IF NOT EXISTS created_at BIGINT NOT NULL DEFAULT 0
+    `);
+
+    await pool.query(`
         CREATE INDEX IF NOT EXISTS idx_post_reactions_post
         ON post_reactions(post_id)
     `);
@@ -368,12 +383,37 @@ async function initDatabase() {
 
     await pool.query(`
         ALTER TABLE post_comments
+        ADD COLUMN IF NOT EXISTS content TEXT NOT NULL DEFAULT ''
+    `);
+
+    await pool.query(`
+        ALTER TABLE post_comments
         ADD COLUMN IF NOT EXISTS parent_id VARCHAR(150) DEFAULT NULL
     `);
 
     await pool.query(`
         ALTER TABLE post_comments
         ADD COLUMN IF NOT EXISTS reply_to_username VARCHAR(30) DEFAULT ''
+    `);
+
+    await pool.query(`
+        ALTER TABLE post_comments
+        ADD COLUMN IF NOT EXISTS created_at BIGINT NOT NULL DEFAULT 0
+    `);
+
+    await pool.query(`
+        DO $$
+        BEGIN
+            IF EXISTS (
+                SELECT 1 FROM information_schema.columns
+                WHERE table_name = 'post_comments' AND column_name = 'text'
+            ) THEN
+                ALTER TABLE post_comments ALTER COLUMN text DROP NOT NULL;
+                UPDATE post_comments
+                SET content = text
+                WHERE (content IS NULL OR content = '') AND text IS NOT NULL;
+            END IF;
+        END $$;
     `);
 
     await pool.query(`
@@ -421,6 +461,11 @@ async function initDatabase() {
 
     await pool.query(`
         ALTER TABLE stories
+        ADD COLUMN IF NOT EXISTS shared_post_id VARCHAR(150) DEFAULT NULL
+    `);
+
+    await pool.query(`
+        ALTER TABLE stories
         ADD COLUMN IF NOT EXISTS video TEXT DEFAULT ''
     `);
 
@@ -447,6 +492,11 @@ async function initDatabase() {
             created_at BIGINT NOT NULL,
             UNIQUE(story_id, user_key)
         )
+    `);
+
+    await pool.query(`
+        ALTER TABLE story_likes
+        ADD COLUMN IF NOT EXISTS created_at BIGINT NOT NULL DEFAULT 0
     `);
 
     await pool.query(`
@@ -1402,7 +1452,7 @@ app.post("/api/profile", requireAuth, async (req, res) => {
             });
         }
 
-        if (cover !== undefined && cover !== "" && !validImage(cover, 14 * 1024 * 1024)) {
+        if (cover !== undefined && cover !== "" && !validImage(cover, 20 * 1024 * 1024)) {
             return res.status(400).json({
                 success: false,
                 ok: false,
@@ -1672,11 +1722,13 @@ async function attachPostMeta(posts, currentUserKey) {
         storyShareRes
     ] = await Promise.all([
         pool.query(`
-            SELECT post_id, user_key, type, created_at
+            SELECT post_id, user_key, type
             FROM post_reactions
             WHERE post_id = ANY($1::text[])
-            ORDER BY created_at ASC
-        `, [postIds]),
+        `, [postIds]).catch(err => {
+            console.error("[POST META REACTIONS]", err.message);
+            return { rows: [] };
+        }),
         pool.query(`
             SELECT
                 c.id,
@@ -1692,18 +1744,27 @@ async function attachPostMeta(posts, currentUserKey) {
             LEFT JOIN users u ON u.username_key = c.author_key
             WHERE c.post_id = ANY($1::text[])
             ORDER BY c.created_at ASC
-        `, [postIds]),
+        `, [postIds]).catch(err => {
+            console.error("[POST META COMMENTS]", err.message);
+            return { rows: [] };
+        }),
         pool.query(`
             SELECT post_id, user_key
             FROM post_reposts
             WHERE post_id = ANY($1::text[])
-        `, [postIds]),
+        `, [postIds]).catch(err => {
+            console.error("[POST META REPOSTS]", err.message);
+            return { rows: [] };
+        }),
         pool.query(`
             SELECT shared_post_id, COUNT(*)::int AS share_count
             FROM stories
             WHERE shared_post_id = ANY($1::text[])
             GROUP BY shared_post_id
-        `, [postIds])
+        `, [postIds]).catch(err => {
+            console.error("[POST META STORIES]", err.message);
+            return { rows: [] };
+        })
     ]);
 
     const reactionMap = new Map();
@@ -1732,10 +1793,10 @@ async function attachPostMeta(posts, currentUserKey) {
             postId: c.post_id,
             username: c.author_username,
             avatar: c.avatar || "",
-            content: c.content,
+            content: c.content || "",
             parentId: c.parent_id || null,
             replyToUsername: c.reply_to_username || "",
-            createdAt: Number(c.created_at),
+            createdAt: Number(c.created_at) || 0,
             mine: c.author_key === currentUserKey
         });
     }
@@ -1785,15 +1846,27 @@ async function attachPostMeta(posts, currentUserKey) {
     });
 }
 
-app.post("/api/posts", requireAuth, async (req, res) => {
+async function handleCreatePost(req, res) {
     try {
-        const content = cleanText(req.body?.content, 10000);
-        const image = typeof req.body?.image === "string"
+        const rawContent = req.body?.content !== undefined
+            ? req.body.content
+            : req.body?.text;
+        const content = cleanText(rawContent, 10000);
+
+        let image = typeof req.body?.image === "string"
             ? req.body.image
             : "";
-        const video = typeof req.body?.video === "string"
+        let video = typeof req.body?.video === "string"
             ? req.body.video
             : "";
+
+        if (!image && !video && typeof req.body?.media === "string") {
+            if (req.body.media.startsWith("data:video/")) {
+                video = req.body.media;
+            } else if (req.body.media.startsWith("data:image/")) {
+                image = req.body.media;
+            }
+        }
 
         if (!content && !image && !video) {
             return res.status(400).json({
@@ -1803,7 +1876,7 @@ app.post("/api/posts", requireAuth, async (req, res) => {
             });
         }
 
-        if (image && !validImage(image, 14 * 1024 * 1024)) {
+        if (image && !validImage(image, 20 * 1024 * 1024)) {
             return res.status(400).json({
                 success: false,
                 ok: false,
@@ -1811,11 +1884,11 @@ app.post("/api/posts", requireAuth, async (req, res) => {
             });
         }
 
-        if (video && !validVideo(video, 45 * 1024 * 1024)) {
+        if (video && !validVideo(video, 70 * 1024 * 1024)) {
             return res.status(400).json({
                 success: false,
                 ok: false,
-                message: "Video bài viết không hợp lệ hoặc quá lớn (tối đa 30MB)."
+                message: "Video bài viết không hợp lệ hoặc quá lớn (tối đa 45MB)."
             });
         }
 
@@ -1896,12 +1969,12 @@ app.post("/api/posts", requireAuth, async (req, res) => {
             message: "Không thể đăng bài viết."
         });
     }
-});
+}
 
-app.get("/api/posts", requireAuth, async (req, res) => {
+async function handleGetPosts(req, res) {
     try {
         const limit = Math.min(
-            Math.max(Number.parseInt(req.query.limit, 10) || 50, 1),
+            Math.max(Number.parseInt(req.query.limit, 10) || 25, 1),
             100
         );
 
@@ -1912,7 +1985,14 @@ app.get("/api/posts", requireAuth, async (req, res) => {
         if (Number.isFinite(before) && before > 0) {
             result = await pool.query(`
                 SELECT
-                    p.*,
+                    p.id,
+                    p.author_key,
+                    p.author_username,
+                    p.author_avatar,
+                    p.content,
+                    p.image,
+                    COALESCE(p.video, '') AS video,
+                    p.created_at,
                     COALESCE(u.avatar, p.author_avatar, '') AS current_avatar
                 FROM posts p
                 LEFT JOIN users u ON u.username_key = p.author_key
@@ -1923,7 +2003,14 @@ app.get("/api/posts", requireAuth, async (req, res) => {
         } else {
             result = await pool.query(`
                 SELECT
-                    p.*,
+                    p.id,
+                    p.author_key,
+                    p.author_username,
+                    p.author_avatar,
+                    p.content,
+                    p.image,
+                    COALESCE(p.video, '') AS video,
+                    p.created_at,
                     COALESCE(u.avatar, p.author_avatar, '') AS current_avatar
                 FROM posts p
                 LEFT JOIN users u ON u.username_key = p.author_key
@@ -1963,7 +2050,11 @@ app.get("/api/posts", requireAuth, async (req, res) => {
             message: "Không thể tải bảng tin."
         });
     }
-});
+}
+
+app.post("/api/posts", requireAuth, handleCreatePost);
+app.get("/api/posts", requireAuth, handleGetPosts);
+app.get("/api/feed", requireAuth, handleGetPosts);
 
 /* REACT TO POST (6 EMOTIONS, TOGGLE/SWITCH) */
 
@@ -2190,10 +2281,10 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
                 postId: c.post_id,
                 username: c.author_username,
                 avatar: c.avatar || "",
-                content: c.content,
+                content: c.content || "",
                 parentId: c.parent_id || null,
                 replyToUsername: c.reply_to_username || "",
-                createdAt: Number(c.created_at),
+                createdAt: Number(c.created_at) || 0,
                 mine: c.author_key === req.user.usernameKey
             }))
         });
@@ -2212,7 +2303,7 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
 app.post("/api/posts/:id/comments", requireAuth, async (req, res) => {
     try {
         const postId = String(req.params.id || "").slice(0, 150);
-        const content = cleanText(req.body?.content, 2000);
+        const content = cleanText(req.body?.content ?? req.body?.text, 2000);
         const parentId = req.body?.parentId
             ? String(req.body.parentId).slice(0, 150)
             : null;
@@ -2436,7 +2527,7 @@ app.post("/api/stories", requireAuth, async (req, res) => {
             : "";
         const bgColor = cleanText(req.body?.bgColor, 40);
 
-        if (image && !validImage(image, 14 * 1024 * 1024)) {
+        if (image && !validImage(image, 20 * 1024 * 1024)) {
             return res.status(400).json({
                 ok: false,
                 success: false,
@@ -2444,7 +2535,7 @@ app.post("/api/stories", requireAuth, async (req, res) => {
             });
         }
 
-        if (video && !validVideo(video, 45 * 1024 * 1024)) {
+        if (video && !validVideo(video, 70 * 1024 * 1024)) {
             return res.status(400).json({
                 ok: false,
                 success: false,
@@ -2454,7 +2545,7 @@ app.post("/api/stories", requireAuth, async (req, res) => {
 
         if (sharedPostId) {
             const postRes = await pool.query(
-                `SELECT id, author_username, content, image, video FROM posts WHERE id = $1 LIMIT 1`,
+                `SELECT id, author_username, content, image, COALESCE(video, '') AS video FROM posts WHERE id = $1 LIMIT 1`,
                 [sharedPostId]
             );
 
@@ -3199,7 +3290,7 @@ app.post("/api/groups", requireAuth, async (req, res) => {
             });
         }
 
-        if (cover && !validImage(cover, 14 * 1024 * 1024)) {
+        if (cover && !validImage(cover, 20 * 1024 * 1024)) {
             return res.status(400).json({
                 ok: false,
                 message: "Ảnh bìa nhóm không hợp lệ."
@@ -3364,7 +3455,7 @@ async function handleUpdateGroup(req, res) {
             });
         }
 
-        if (cover && !validImage(cover, 14 * 1024 * 1024)) {
+        if (cover && !validImage(cover, 20 * 1024 * 1024)) {
             return res.status(400).json({
                 ok: false,
                 success: false,
@@ -4178,14 +4269,14 @@ io.on("connection", socket => {
                 ? data.image
                 : "";
 
-            if (image.length > 14 * 1024 * 1024) {
+            if (image.length > 20 * 1024 * 1024) {
                 socket.emit("message_error", {
                     error: "Ảnh quá lớn."
                 });
                 return;
             }
 
-            if (image && !validImage(image, 14 * 1024 * 1024)) {
+            if (image && !validImage(image, 20 * 1024 * 1024)) {
                 socket.emit("message_error", {
                     error: "Định dạng ảnh không hợp lệ."
                 });
@@ -4197,7 +4288,7 @@ io.on("connection", socket => {
                     id: String(data.sharedPost.id || "").slice(0, 150),
                     username: cleanUsername(data.sharedPost.username),
                     content: String(data.sharedPost.content || "").slice(0, 500),
-                    image: validImage(data.sharedPost.image, 14 * 1024 * 1024)
+                    image: validImage(data.sharedPost.image, 20 * 1024 * 1024)
                         ? data.sharedPost.image
                         : "",
                     video: ""
@@ -4313,7 +4404,7 @@ io.on("connection", socket => {
                 ? data.image
                 : "";
 
-            if (image && !validImage(image, 14 * 1024 * 1024)) {
+            if (image && !validImage(image, 20 * 1024 * 1024)) {
                 socket.emit("message_error", {
                     error: "Ảnh nhóm không hợp lệ hoặc quá lớn."
                 });
@@ -4674,7 +4765,7 @@ io.on("connection", socket => {
                 : undefined;
 
             if (avatar && !validImage(avatar)) return;
-            if (cover && !validImage(cover, 14 * 1024 * 1024)) return;
+            if (cover && !validImage(cover, 20 * 1024 * 1024)) return;
 
             const result = await pool.query(`
                 UPDATE users
