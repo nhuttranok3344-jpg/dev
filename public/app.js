@@ -9,6 +9,7 @@
    - Chia sẻ bài viết đến bạn bè (qua tin nhắn), lên Story 24h, hoặc Đăng lại kiểu TikTok
    - Trang cá nhân có 3 tab: Bài viết / Đã đăng lại / Video đã thích
    - Bấm vào Avatar / Tên ở mọi nơi để kiểm tra hồ sơ, kết bạn / hủy kết bạn / nhắn tin
+   - Đồng bộ avatar tròn 1:1 và căn thẳng hàng bài viết giữa Bảng tin & Hồ sơ
    - Tạo nhóm, chỉnh sửa hồ sơ nhóm (tên, mô tả, quyền riêng tư, avatar, ảnh bìa),
      cấp role cho thành viên (Quản trị viên, Kiểm duyệt viên, Thành viên),
      dải avatar thành viên & phòng chat chung nhóm real-time
@@ -253,6 +254,121 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     /* =====================================================
+       SYNC AVATAR 1:1 & POST ALIGNMENT (FEED <-> PROFILE)
+    ===================================================== */
+
+    function injectProfileFeedSyncStyles() {
+        if (document.getElementById("m4ProfileFeedSyncStyles")) return;
+
+        const style = document.createElement("style");
+        style.id = "m4ProfileFeedSyncStyles";
+        style.textContent = `
+            .avatar-image {
+                width: 100% !important;
+                height: 100% !important;
+                border-radius: 50% !important;
+                object-fit: cover !important;
+                display: block !important;
+            }
+            .avatar-letter {
+                width: 100% !important;
+                height: 100% !important;
+                border-radius: 50% !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                line-height: 1 !important;
+            }
+            .social-post-avatar,
+            #socialFeedList .social-post-avatar,
+            #socialProfilePosts .social-post-avatar,
+            #m4UserProfileModal .social-post-avatar {
+                width: 40px !important;
+                height: 40px !important;
+                min-width: 40px !important;
+                min-height: 40px !important;
+                max-width: 40px !important;
+                max-height: 40px !important;
+                aspect-ratio: 1 / 1 !important;
+                border-radius: 50% !important;
+                overflow: hidden !important;
+                flex-shrink: 0 !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                padding: 0 !important;
+            }
+            #socialProfileAvatar,
+            #m4UserProfileModal [data-up-avatar] {
+                width: 76px !important;
+                height: 76px !important;
+                min-width: 76px !important;
+                min-height: 76px !important;
+                max-width: 76px !important;
+                max-height: 76px !important;
+                aspect-ratio: 1 / 1 !important;
+                border-radius: 50% !important;
+                overflow: hidden !important;
+                flex-shrink: 0 !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                padding: 0 !important;
+            }
+            #socialProfilePosts,
+            .m4-profile-posts-list,
+            #m4UserProfileModal [data-up-posts] {
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: stretch !important;
+                gap: 14px !important;
+                box-sizing: border-box !important;
+            }
+            #socialProfilePosts .social-post-card,
+            .m4-profile-posts-list .social-post-card,
+            #m4UserProfileModal [data-up-posts] .social-post-card {
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                box-sizing: border-box !important;
+                overflow: hidden !important;
+            }
+            #m4UserProfileModal .social-post-header,
+            #socialProfilePosts .social-post-header {
+                display: flex !important;
+                align-items: center !important;
+                gap: 10px !important;
+                width: 100% !important;
+                box-sizing: border-box !important;
+            }
+            #m4UserProfileModal .social-post-author,
+            #socialProfilePosts .social-post-author {
+                display: flex !important;
+                flex-direction: column !important;
+                min-width: 0 !important;
+                flex: 1 !important;
+                text-align: left !important;
+            }
+            #m4UserProfileModal .social-post-image,
+            #m4UserProfileModal .social-post-video,
+            #socialProfilePosts .social-post-image,
+            #socialProfilePosts .social-post-video {
+                width: 100% !important;
+                max-width: 100% !important;
+                border-radius: 10px !important;
+                display: block !important;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
+    injectProfileFeedSyncStyles();
+
+    /* =====================================================
        HELPERS
     ===================================================== */
 
@@ -444,28 +560,28 @@ document.addEventListener("DOMContentLoaded", () => {
         const modal = document.createElement("div");
         modal.id = "m4UserProfileModal";
         modal.style.cssText =
-            "position:fixed;inset:0;z-index:10050;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.72);padding:16px;";
+            "position:fixed;inset:0;z-index:10050;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.72);padding:16px;box-sizing:border-box;";
 
         modal.innerHTML = `
-            <div style="width:100%;max-width:560px;max-height:88vh;overflow-y:auto;background:var(--panel, #1e1f22);color:var(--text, #fff);border-radius:14px;box-shadow:0 18px 44px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.12);">
+            <div style="width:100%;max-width:560px;max-height:88vh;overflow-y:auto;overflow-x:hidden;box-sizing:border-box;background:var(--panel, #1e1f22);color:var(--text, #fff);border-radius:14px;box-shadow:0 18px 44px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.12);">
                 <div data-up-cover style="height:130px;background:linear-gradient(135deg,#5865f2,#313338);position:relative;">
                     <button type="button" data-close-up-modal style="position:absolute;top:10px;right:12px;width:32px;height:32px;border-radius:50%;border:none;background:rgba(0,0,0,.55);color:#fff;font-size:20px;cursor:pointer;line-height:1;">×</button>
                 </div>
-                <div style="padding:0 18px 18px;margin-top:-36px;position:relative;">
+                <div style="padding:0 18px 18px;margin-top:-38px;position:relative;box-sizing:border-box;width:100%;">
                     <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;">
-                        <div data-up-avatar style="width:74px;height:74px;border-radius:50%;overflow:hidden;border:4px solid var(--panel, #1e1f22);background:#313338;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;"></div>
-                        <div data-up-actions style="display:flex;gap:8px;flex-wrap:wrap;padding-top:42px;"></div>
+                        <div data-up-avatar style="width:76px;height:76px;min-width:76px;min-height:76px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;flex-shrink:0;border:4px solid var(--panel, #1e1f22);background:#313338;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;"></div>
+                        <div data-up-actions style="display:flex;gap:8px;flex-wrap:wrap;padding-top:44px;"></div>
                     </div>
                     <div style="margin-top:10px;">
-                        <div style="display:flex;align-items:center;gap:8px;">
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                             <h3 data-up-username style="margin:0;font-size:19px;"></h3>
                             <span data-up-status style="font-size:12px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.1);"></span>
                         </div>
-                        <p data-up-bio style="margin:6px 0 10px;font-size:13px;opacity:.85;white-space:pre-wrap;"></p>
+                        <p data-up-bio style="margin:6px 0 10px;font-size:13px;opacity:.85;white-space:pre-wrap;word-break:break-word;"></p>
                         <div data-up-stats style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;opacity:.85;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.1);"></div>
                     </div>
-                    <div data-up-tabs style="display:flex;gap:8px;margin:12px 0;"></div>
-                    <div data-up-posts style="display:flex;flex-direction:column;gap:10px;"></div>
+                    <div data-up-tabs style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0;"></div>
+                    <div data-up-posts style="width:100%;max-width:100%;margin:0;padding:0;display:flex;flex-direction:column;align-items:stretch;gap:14px;box-sizing:border-box;"></div>
                 </div>
             </div>
         `;
@@ -1409,7 +1525,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 heartsCount: res.heartsCount
             }, true);
 
-            // Nếu là video và user vừa thả cảm xúc hoặc gỡ cảm xúc -> cập nhật tab Video đã thích
             const targetPost = socialPosts.find(p => String(p.id) === String(postId));
             if (targetPost?.video) {
                 if (res.myReaction) {
@@ -1456,7 +1571,6 @@ document.addEventListener("DOMContentLoaded", () => {
         profileReposts = profileReposts.map(patch);
         profileLikedVideos = profileLikedVideos.map(patch);
 
-        // Cập nhật trực tiếp trên tất cả card của postId đang hiển thị (không làm gián đoạn video đang phát)
         document.querySelectorAll(`.social-post-card[data-post-id="${CSS.escape(postId)}"]`).forEach(card => {
             const updatedPost =
                 socialPosts.find(p => String(p.id) === postId) ||
@@ -1487,7 +1601,6 @@ document.addEventListener("DOMContentLoaded", () => {
         const allComments = Array.isArray(post.comments) ? post.comments : [];
         const commentById = new Map(allComments.map(c => [String(c.id), c]));
 
-        // Gom bình luận gốc và các bình luận trả lời
         const topLevel = [];
         const repliesByRoot = new Map();
 
@@ -1495,7 +1608,6 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!c.parentId || !commentById.has(String(c.parentId))) {
                 topLevel.push(c);
             } else {
-                // Tìm root parent để hiển thị thread gọn 2 cấp
                 let root = commentById.get(String(c.parentId));
                 let guard = 0;
                 while (root?.parentId && commentById.has(String(root.parentId)) && guard < 10) {
@@ -1519,7 +1631,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <div
                         data-profile-username="${escapeHTML(c.username)}"
                         title="Xem hồ sơ ${escapeHTML(c.username)}"
-                        style="width:${isReply ? "24px" : "28px"};height:${isReply ? "24px" : "28px"};border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;cursor:pointer;"
+                        style="width:${isReply ? "24px" : "28px"};height:${isReply ? "24px" : "28px"};min-width:${isReply ? "24px" : "28px"};aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;cursor:pointer;"
                     >
                         ${renderAvatar(c.avatar, c.username)}
                     </div>
@@ -1563,6 +1675,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const article = document.createElement("article");
         article.className = "social-post-card";
         article.dataset.postId = String(post.id || "");
+        article.style.cssText = "width:100%;max-width:100%;margin:0;box-sizing:border-box;";
 
         const username = String(post.username || "User");
         const avatar = post.avatar || getInitial(username);
@@ -1582,16 +1695,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const header = document.createElement("div");
         header.className = "social-post-header";
+        header.style.cssText = "display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;";
 
         const avatarBox = document.createElement("div");
         avatarBox.className = "social-post-avatar";
         avatarBox.dataset.profileUsername = username;
         avatarBox.title = `Xem hồ sơ ${username}`;
-        avatarBox.style.cursor = "pointer";
+        avatarBox.style.cssText =
+            "width:40px;height:40px;min-width:40px;min-height:40px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);cursor:pointer;";
         avatarBox.innerHTML = renderAvatar(avatar, username);
 
         const authorBox = document.createElement("div");
         authorBox.className = "social-post-author";
+        authorBox.style.cssText = "display:flex;flex-direction:column;min-width:0;flex:1;";
 
         const authorName = document.createElement("strong");
         authorName.textContent = username;
@@ -1673,7 +1789,6 @@ document.addEventListener("DOMContentLoaded", () => {
         interactionBar.style.cssText =
             "display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;border-top:1px solid rgba(255,255,255,.08);border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap;position:relative;";
 
-        // Reaction wrapper with hover/click picker
         const reactWrap = document.createElement("div");
         reactWrap.style.cssText = "position:relative;display:inline-flex;align-items:center;";
 
@@ -1747,14 +1862,12 @@ document.addEventListener("DOMContentLoaded", () => {
         reactWrap.appendChild(mainReactBtn);
         reactWrap.appendChild(pickerTriggerBtn);
 
-        // Comment toggle button
         const commentToggleBtn = document.createElement("button");
         commentToggleBtn.type = "button";
         commentToggleBtn.style.cssText =
             "padding:6px 10px;border-radius:8px;border:none;background:rgba(255,255,255,.06);color:inherit;font-size:13px;cursor:pointer;";
         commentToggleBtn.textContent = "💬 Bình luận";
 
-        // TikTok-style Repost button
         const repostBtn = document.createElement("button");
         repostBtn.type = "button";
         repostBtn.style.cssText =
@@ -1766,7 +1879,6 @@ document.addEventListener("DOMContentLoaded", () => {
             repostBtn.disabled = false;
         });
 
-        // Share button
         const shareBtn = document.createElement("button");
         shareBtn.type = "button";
         shareBtn.style.cssText =
@@ -2029,10 +2141,9 @@ document.addEventListener("DOMContentLoaded", () => {
             normalize(post.username) === normalize(currentUser?.username)
         );
 
-        // Thanh 3 nút chuyển tab trên trang cá nhân: Bài viết | Bài đăng đã đăng lại | Video đã thích
         const tabBar = document.createElement("div");
         tabBar.style.cssText =
-            "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.12);";
+            "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.12);";
 
         const tabs = [
             { key: "posts", label: `📝 Bài viết (${ownPosts.length})` },
@@ -2057,6 +2168,9 @@ document.addEventListener("DOMContentLoaded", () => {
         socialProfilePosts.appendChild(tabBar);
 
         const listContainer = document.createElement("div");
+        listContainer.className = "m4-profile-posts-list";
+        listContainer.style.cssText =
+            "width:100%;max-width:100%;margin:0;padding:0;display:flex;flex-direction:column;align-items:stretch;gap:14px;box-sizing:border-box;";
         socialProfilePosts.appendChild(listContainer);
 
         if (activeProfileTab === "reposts") {
@@ -2485,7 +2599,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 "min-width:96px;max-width:110px;padding:8px;border-radius:10px;border:1.5px solid #5865f2;background:rgba(88,101,242,.12);color:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;flex-shrink:0;";
 
             card.innerHTML = `
-                <div style="width:42px;height:42px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);">
+                <div style="width:42px;height:42px;min-width:42px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;">
                     ${renderAvatar(story.avatar, story.username)}
                 </div>
                 <strong style="font-size:12px;max-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(story.username)}</strong>
@@ -2585,14 +2699,14 @@ document.addEventListener("DOMContentLoaded", () => {
             <span
                 data-profile-username="${escapeHTML(m.username || "")}"
                 title="${escapeHTML(m.username || "")}"
-                style="width:26px;height:26px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#374151;color:#fff;font-size:11px;font-weight:700;border:2px solid var(--panel, #1e1f22);margin-left:-6px;flex-shrink:0;cursor:pointer;"
+                style="width:26px;height:26px;min-width:26px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#374151;color:#fff;font-size:11px;font-weight:700;border:2px solid var(--panel, #1e1f22);margin-left:-6px;flex-shrink:0;cursor:pointer;"
             >
                 ${renderAvatar(m.avatar, m.username)}
             </span>
         `).join("");
 
         const extraBadge = extra > 0
-            ? `<span style="width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:rgba(88,101,242,.35);color:#fff;font-size:10px;font-weight:700;border:2px solid var(--panel, #1e1f22);margin-left:-6px;">+${extra}</span>`
+            ? `<span style="width:26px;height:26px;min-width:26px;aspect-ratio:1/1;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:rgba(88,101,242,.35);color:#fff;font-size:10px;font-weight:700;border:2px solid var(--panel, #1e1f22);margin-left:-6px;">+${extra}</span>`
             : "";
 
         return `<div style="display:inline-flex;align-items:center;padding-left:6px;">${items}${extraBadge}</div>`;
@@ -2981,7 +3095,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         card.innerHTML = `
             <div data-group-open="${escapeHTML(group.id)}" style="display:flex;gap:10px;align-items:center;min-width:0;flex:1;cursor:pointer;">
-                <div style="width:42px;height:42px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);flex-shrink:0;">
+                <div style="width:42px;height:42px;min-width:42px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);flex-shrink:0;">
                     ${renderAvatar(group.avatar, group.name)}
                 </div>
                 <div style="min-width:0;">
@@ -3043,7 +3157,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const mine = isCurrentUser(msg.username);
             return `
                 <div style="display:flex;gap:8px;align-items:flex-start;justify-content:${mine ? "flex-end" : "flex-start"};margin-bottom:8px;">
-                    ${!mine ? `<div data-profile-username="${escapeHTML(msg.username)}" title="Xem hồ sơ ${escapeHTML(msg.username)}" style="width:28px;height:28px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;cursor:pointer;">${renderAvatar(msg.avatar, msg.username)}</div>` : ""}
+                    ${!mine ? `<div data-profile-username="${escapeHTML(msg.username)}" title="Xem hồ sơ ${escapeHTML(msg.username)}" style="width:28px;height:28px;min-width:28px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;cursor:pointer;">${renderAvatar(msg.avatar, msg.username)}</div>` : ""}
                     <div style="max-width:78%;padding:8px 11px;border-radius:10px;background:${mine ? "#5865f2" : "rgba(255,255,255,.08)"};color:#fff;">
                         <div data-profile-username="${escapeHTML(msg.username)}" style="font-size:11px;opacity:.85;margin-bottom:2px;cursor:pointer;">${escapeHTML(msg.username)} · ${escapeHTML(formatTime(msg.time))}</div>
                         ${msg.text ? `<div style="font-size:13px;white-space:pre-wrap;word-break:break-word;">${escapeHTML(msg.text)}</div>` : ""}
@@ -3121,7 +3235,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     ${coverStyle ? `<div style="${coverStyle}"></div>` : ""}
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
                         <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-                            <div style="width:44px;height:44px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;">
+                            <div style="width:44px;height:44px;min-width:44px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;">
                                 ${renderAvatar(group.avatar, group.name)}
                             </div>
                             <strong style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(group.name)}</strong>
@@ -3160,7 +3274,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     return `
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap;">
                             <span style="display:inline-flex;align-items:center;gap:8px;">
-                                <span data-profile-username="${escapeHTML(m.username)}" title="Xem hồ sơ ${escapeHTML(m.username)}" style="width:28px;height:28px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);cursor:pointer;">${renderAvatar(m.avatar, m.username)}</span>
+                                <span data-profile-username="${escapeHTML(m.username)}" title="Xem hồ sơ ${escapeHTML(m.username)}" style="width:28px;height:28px;min-width:28px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);flex-shrink:0;cursor:pointer;">${renderAvatar(m.avatar, m.username)}</span>
                                 <strong data-profile-username="${escapeHTML(m.username)}" style="cursor:pointer;">${escapeHTML(m.username)}</strong>
                                 <span style="font-size:11px;padding:2px 7px;border-radius:999px;background:${isMemberOwner ? "rgba(250,204,21,.2)" : roleKey === "admin" ? "rgba(88,101,242,.25)" : "rgba(255,255,255,.08)"};color:${isMemberOwner ? "#facc15" : "inherit"};">${escapeHTML(roleLabel)}</span>
                             </span>
@@ -4330,7 +4444,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             row.innerHTML = `
                 <div style="display:flex;gap:10px;align-items:center;">
-                    <div data-profile-username="${escapeHTML(user.username)}" title="Xem hồ sơ ${escapeHTML(user.username)}" style="width:36px;height:36px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);cursor:pointer;">
+                    <div data-profile-username="${escapeHTML(user.username)}" title="Xem hồ sơ ${escapeHTML(user.username)}" style="width:36px;height:36px;min-width:36px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);flex-shrink:0;cursor:pointer;">
                         ${renderAvatar(user.avatar, user.username)}
                     </div>
                     <div>
@@ -4379,7 +4493,7 @@ document.addEventListener("DOMContentLoaded", () => {
             searchedProfile.innerHTML = `
                 <div style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:1px solid rgba(255,255,255,.14);border-radius:10px;margin-top:10px;">
                     <div style="display:flex;gap:10px;align-items:center;">
-                        <div data-profile-username="${escapeHTML(u.username)}" style="width:42px;height:42px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);cursor:pointer;">
+                        <div data-profile-username="${escapeHTML(u.username)}" style="width:42px;height:42px;min-width:42px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);flex-shrink:0;cursor:pointer;">
                             ${renderAvatar(u.avatar, u.username)}
                         </div>
                         <div>
