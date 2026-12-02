@@ -26,6 +26,10 @@ const JWT_SECRET =
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATABASE_URL = process.env.DATABASE_URL || "";
 
+const STORY_TTL_MS = 24 * 60 * 60 * 1000;
+const VALID_REACTIONS = ["like", "heart", "haha", "wow", "sad", "angry"];
+const VALID_GROUP_ROLES = ["member", "moderator", "admin"];
+
 if (!DATABASE_URL) {
     console.error("[ERROR] DATABASE_URL NOT FOUND");
 }
@@ -48,19 +52,19 @@ const io = new Server(server, {
     cors: {
         origin: true,
         credentials: true,
-        methods: ["GET", "POST", "PATCH", "DELETE"]
+        methods: ["GET", "POST"]
     },
-    maxHttpBufferSize: 30 * 1024 * 1024
+    maxHttpBufferSize: 50 * 1024 * 1024
 });
 
 /* =========================================================
    EXPRESS
 ========================================================= */
 
-app.use(express.json({ limit: "30mb" }));
+app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({
     extended: true,
-    limit: "30mb"
+    limit: "50mb"
 }));
 app.use(cookieParser());
 app.use(express.static(PUBLIC_DIR));
@@ -101,7 +105,7 @@ function cleanText(value, max = 1000) {
     return value.trim().slice(0, max);
 }
 
-function validImage(value, max = 7 * 1024 * 1024) {
+function validImage(value, max = 14 * 1024 * 1024) {
     return (
         typeof value === "string" &&
         value.length > 0 &&
@@ -110,15 +114,12 @@ function validImage(value, max = 7 * 1024 * 1024) {
     );
 }
 
-function validVideo(value, max = 25 * 1024 * 1024) {
+function validVideo(value, max = 45 * 1024 * 1024) {
     return (
         typeof value === "string" &&
         value.length > 0 &&
         value.length <= max &&
-        (
-            /^data:video\/(mp4|webm|ogg|quicktime);base64,/i.test(value) ||
-            /^https?:\/\/\S+/i.test(value)
-        )
+        /^data:video\/(mp4|webm|ogg|quicktime|x-matroska);base64,/i.test(value)
     );
 }
 
@@ -126,16 +127,19 @@ function isValidPrivacy(value) {
     return ["public", "private", "friends"].includes(value);
 }
 
-function isValidReactionType(value) {
-    return ["like", "heart", "haha"].includes(value);
-}
-
-function isValidGroupRole(value) {
-    return ["member", "mod", "admin"].includes(value);
+function emptyReactionCounts() {
+    return {
+        like: 0,
+        heart: 0,
+        haha: 0,
+        wow: 0,
+        sad: 0,
+        angry: 0
+    };
 }
 
 /* =========================================================
-   DATABASE INIT
+   DATABASE INIT (GIỮ NGUYÊN DỮ LIỆU CŨ + MỞ RỘNG CỘT/BẢNG MỚI)
 ========================================================= */
 
 async function initDatabase() {
@@ -177,6 +181,11 @@ async function initDatabase() {
             reply_username VARCHAR(30) DEFAULT '',
             reply_text TEXT DEFAULT ''
         )
+    `);
+
+    await pool.query(`
+        ALTER TABLE messages
+        ADD COLUMN IF NOT EXISTS shared_post TEXT DEFAULT ''
     `);
 
     await pool.query(`
@@ -233,7 +242,6 @@ async function initDatabase() {
             author_avatar TEXT DEFAULT '',
             content TEXT DEFAULT '',
             image TEXT DEFAULT '',
-            video TEXT DEFAULT '',
             created_at BIGINT NOT NULL
         )
     `);
@@ -251,29 +259,6 @@ async function initDatabase() {
     await pool.query(`
         CREATE INDEX IF NOT EXISTS idx_posts_author
         ON posts(author_key, created_at DESC)
-    `);
-
-    /* POST REPOSTS (TIKTOK STYLE) */
-
-    await pool.query(`
-        CREATE TABLE IF NOT EXISTS post_reposts (
-            id VARCHAR(150) PRIMARY KEY,
-            post_id VARCHAR(150) NOT NULL,
-            user_key VARCHAR(30) NOT NULL,
-            username VARCHAR(30) NOT NULL,
-            created_at BIGINT NOT NULL,
-            UNIQUE(post_id, user_key)
-        )
-    `);
-
-    await pool.query(`
-        CREATE INDEX IF NOT EXISTS idx_post_reposts_post
-        ON post_reposts(post_id)
-    `);
-
-    await pool.query(`
-        CREATE INDEX IF NOT EXISTS idx_post_reposts_user
-        ON post_reposts(user_key, created_at DESC)
     `);
 
     /* SOCIAL GROUPS */
@@ -324,7 +309,27 @@ async function initDatabase() {
         ON group_members(user_key)
     `);
 
-    /* POST REACTIONS (LIKE, HEART, HAHA) */
+    /* GROUP CHAT MESSAGES */
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS group_messages (
+            id VARCHAR(150) PRIMARY KEY,
+            group_id VARCHAR(150) NOT NULL,
+            sender_key VARCHAR(30) NOT NULL,
+            sender_username VARCHAR(30) NOT NULL,
+            sender_avatar TEXT DEFAULT '',
+            text TEXT DEFAULT '',
+            image TEXT DEFAULT '',
+            message_time BIGINT NOT NULL
+        )
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_group_messages_group
+        ON group_messages(group_id, message_time ASC)
+    `);
+
+    /* POST REACTIONS (LIKE, HEART, HAHA, WOW, SAD, ANGRY) */
 
     await pool.query(`
         CREATE TABLE IF NOT EXISTS post_reactions (
@@ -342,13 +347,17 @@ async function initDatabase() {
         ON post_reactions(post_id)
     `);
 
-    /* POST COMMENTS + REPLIES */
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_post_reactions_user
+        ON post_reactions(user_key, created_at DESC)
+    `);
+
+    /* POST COMMENTS + NESTED REPLIES */
 
     await pool.query(`
         CREATE TABLE IF NOT EXISTS post_comments (
             id VARCHAR(150) PRIMARY KEY,
             post_id VARCHAR(150) NOT NULL,
-            parent_id VARCHAR(150) DEFAULT NULL,
             author_key VARCHAR(30) NOT NULL,
             author_username VARCHAR(30) NOT NULL,
             author_avatar TEXT DEFAULT '',
@@ -363,11 +372,39 @@ async function initDatabase() {
     `);
 
     await pool.query(`
+        ALTER TABLE post_comments
+        ADD COLUMN IF NOT EXISTS reply_to_username VARCHAR(30) DEFAULT ''
+    `);
+
+    await pool.query(`
         CREATE INDEX IF NOT EXISTS idx_post_comments_post
         ON post_comments(post_id, created_at ASC)
     `);
 
-    /* STORIES & STORY LIKES */
+    /* POST REPOSTS (TIKTOK-STYLE) */
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS post_reposts (
+            id VARCHAR(150) PRIMARY KEY,
+            post_id VARCHAR(150) NOT NULL,
+            user_key VARCHAR(30) NOT NULL,
+            username VARCHAR(30) NOT NULL,
+            created_at BIGINT NOT NULL,
+            UNIQUE(post_id, user_key)
+        )
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_post_reposts_post
+        ON post_reposts(post_id)
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_post_reposts_user
+        ON post_reposts(user_key, created_at DESC)
+    `);
+
+    /* STORIES (24H) & STORY LIKES */
 
     await pool.query(`
         CREATE TABLE IF NOT EXISTS stories (
@@ -380,6 +417,16 @@ async function initDatabase() {
             shared_post_id VARCHAR(150) DEFAULT NULL,
             created_at BIGINT NOT NULL
         )
+    `);
+
+    await pool.query(`
+        ALTER TABLE stories
+        ADD COLUMN IF NOT EXISTS video TEXT DEFAULT ''
+    `);
+
+    await pool.query(`
+        ALTER TABLE stories
+        ADD COLUMN IF NOT EXISTS bg_color VARCHAR(40) DEFAULT ''
     `);
 
     await pool.query(`
@@ -614,14 +661,6 @@ async function changeUsernameDatabase(oldUsername, newUsername) {
         `, [newKey, newClean, oldKey]);
 
         await client.query(`
-            UPDATE post_reposts
-            SET
-                user_key = $1,
-                username = $2
-            WHERE user_key = $3
-        `, [newKey, newClean, oldKey]);
-
-        await client.query(`
             UPDATE post_reactions
             SET user_key = $1
             WHERE user_key = $2
@@ -633,6 +672,20 @@ async function changeUsernameDatabase(oldUsername, newUsername) {
                 author_key = $1,
                 author_username = $2
             WHERE author_key = $3
+        `, [newKey, newClean, oldKey]);
+
+        await client.query(`
+            UPDATE post_comments
+            SET reply_to_username = $1
+            WHERE LOWER(reply_to_username) = $2
+        `, [newClean, oldKey]);
+
+        await client.query(`
+            UPDATE post_reposts
+            SET
+                user_key = $1,
+                username = $2
+            WHERE user_key = $3
         `, [newKey, newClean, oldKey]);
 
         await client.query(`
@@ -663,6 +716,14 @@ async function changeUsernameDatabase(oldUsername, newUsername) {
                 user_key = $1,
                 username = $2
             WHERE user_key = $3
+        `, [newKey, newClean, oldKey]);
+
+        await client.query(`
+            UPDATE group_messages
+            SET
+                sender_key = $1,
+                sender_username = $2
+            WHERE sender_key = $3
         `, [newKey, newClean, oldKey]);
 
         const updated = await client.query(`
@@ -851,7 +912,7 @@ function sendToUser(username, event, data) {
 }
 
 /* =========================================================
-   REGISTER / LOGIN / ME / USERNAME / LOGOUT / HEALTH
+   REGISTER
 ========================================================= */
 
 app.post("/api/register", async (req, res) => {
@@ -926,6 +987,10 @@ app.post("/api/register", async (req, res) => {
     }
 });
 
+/* =========================================================
+   LOGIN
+========================================================= */
+
 app.post("/api/login", async (req, res) => {
     try {
         const username = cleanUsername(req.body?.username);
@@ -986,6 +1051,10 @@ app.post("/api/login", async (req, res) => {
     }
 });
 
+/* =========================================================
+   ME
+========================================================= */
+
 app.get("/api/me", requireAuth, async (req, res) => {
 
     const user = req.user;
@@ -1007,6 +1076,10 @@ app.get("/api/me", requireAuth, async (req, res) => {
         }
     });
 });
+
+/* =========================================================
+   CHANGE USERNAME
+========================================================= */
 
 app.post("/api/change-username", requireAuth, async (req, res) => {
     try {
@@ -1115,6 +1188,10 @@ app.post("/api/change-username", requireAuth, async (req, res) => {
     }
 });
 
+/* =========================================================
+   LOGOUT / HEALTH
+========================================================= */
+
 app.post("/api/logout", (req, res) => {
     clearAuthCookie(res);
 
@@ -1161,7 +1238,7 @@ app.get("/api/health", async (req, res) => {
 });
 
 /* =========================================================
-   PROFILE API (OWN POSTS + REPOSTS + LIKED VIDEOS)
+   PROFILE API (POSTS + REPOSTS + LIKED VIDEOS + FRIEND STATE)
 ========================================================= */
 
 async function getFriendCount(usernameKey) {
@@ -1188,65 +1265,60 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
             });
         }
 
-        const friendCount = await getFriendCount(user.usernameKey);
-
-        const postCountResult = await pool.query(`
-            SELECT COUNT(*)::int AS count
-            FROM posts
-            WHERE author_key = $1
-        `, [user.usernameKey]);
-
-        const storyCountResult = await pool.query(`
-            SELECT COUNT(*)::int AS count
-            FROM stories
-            WHERE author_key = $1
-        `, [user.usernameKey]);
-
-        const recentPostsRes = await pool.query(`
-            SELECT
-                p.*,
-                COALESCE(u.avatar, p.author_avatar, '') AS current_avatar
-            FROM posts p
-            LEFT JOIN users u ON u.username_key = p.author_key
-            WHERE p.author_key = $1
-            ORDER BY p.created_at DESC
-            LIMIT 30
-        `, [user.usernameKey]);
-
-        const repostedRowsRes = await pool.query(`
-            SELECT
-                p.*,
-                COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
-                pr.created_at AS reposted_at,
-                pr.username AS reposted_by
-            FROM post_reposts pr
-            JOIN posts p ON p.id = pr.post_id
-            LEFT JOIN users u ON u.username_key = p.author_key
-            WHERE pr.user_key = $1
-            ORDER BY pr.created_at DESC
-            LIMIT 30
-        `, [user.usernameKey]);
-
-        const likedVideosRes = await pool.query(`
-            SELECT
-                p.*,
-                COALESCE(u.avatar, p.author_avatar, '') AS current_avatar
-            FROM post_reactions pr
-            JOIN posts p ON p.id = pr.post_id
-            LEFT JOIN users u ON u.username_key = p.author_key
-            WHERE pr.user_key = $1
-              AND pr.type = 'like'
-              AND COALESCE(p.video, '') <> ''
-            ORDER BY pr.created_at DESC
-            LIMIT 30
-        `, [user.usernameKey]);
-
         const viewerKey = req.user.usernameKey;
+        const isMine = viewerKey === user.usernameKey;
 
-        const mapRawPost = row => ({
+        const [
+            friendCount,
+            postCountResult,
+            storyCountResult,
+            recentPostsRes,
+            repostsRes,
+            likedVideosRes
+        ] = await Promise.all([
+            getFriendCount(user.usernameKey),
+            pool.query(`SELECT COUNT(*)::int AS count FROM posts WHERE author_key = $1`, [user.usernameKey]),
+            pool.query(`SELECT COUNT(*)::int AS count FROM stories WHERE author_key = $1`, [user.usernameKey]),
+            pool.query(`
+                SELECT
+                    p.*,
+                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar
+                FROM posts p
+                LEFT JOIN users u ON u.username_key = p.author_key
+                WHERE p.author_key = $1
+                ORDER BY p.created_at DESC
+                LIMIT 30
+            `, [user.usernameKey]),
+            pool.query(`
+                SELECT
+                    p.*,
+                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    pr.created_at AS reposted_at
+                FROM post_reposts pr
+                JOIN posts p ON p.id = pr.post_id
+                LEFT JOIN users u ON u.username_key = p.author_key
+                WHERE pr.user_key = $1
+                ORDER BY pr.created_at DESC
+                LIMIT 30
+            `, [user.usernameKey]),
+            pool.query(`
+                SELECT DISTINCT ON (p.id)
+                    p.*,
+                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    r.created_at AS reacted_at
+                FROM post_reactions r
+                JOIN posts p ON p.id = r.post_id
+                LEFT JOIN users u ON u.username_key = p.author_key
+                WHERE r.user_key = $1 AND COALESCE(p.video, '') <> ''
+                ORDER BY p.id, r.created_at DESC
+                LIMIT 30
+            `, [user.usernameKey])
+        ]);
+
+        const mapRowToPost = row => ({
             id: row.id,
             username: row.author_username,
-            avatar: row.current_avatar || "",
+            avatar: row.current_avatar || row.author_avatar || "",
             content: row.content || "",
             image: row.image || "",
             video: row.video || "",
@@ -1255,27 +1327,28 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
             mine: row.author_key === viewerKey
         });
 
-        const [posts, repostedPosts, likedVideos] = await Promise.all([
-            attachPostMeta(recentPostsRes.rows.map(mapRawPost), viewerKey),
+        const [posts, reposts, likedVideos] = await Promise.all([
+            attachPostMeta(recentPostsRes.rows.map(mapRowToPost), viewerKey),
+            attachPostMeta(repostsRes.rows.map(mapRowToPost), viewerKey),
             attachPostMeta(
-                repostedRowsRes.rows.map(r => ({
-                    ...mapRawPost(r),
-                    repostedAt: Number(r.reposted_at),
-                    repostedBy: r.reposted_by || user.username
-                })),
+                likedVideosRes.rows
+                    .sort((a, b) => Number(b.reacted_at) - Number(a.reacted_at))
+                    .map(mapRowToPost),
                 viewerKey
-            ),
-            attachPostMeta(likedVideosRes.rows.map(mapRawPost), viewerKey)
+            )
         ]);
 
-        const isMine =
-            normalizeUsername(req.user.username) === user.usernameKey;
+        let isFriend = false;
+        let hasIncomingRequest = false;
+        let hasOutgoingRequest = false;
 
-        const [isFriend, hasOutgoingRequest, hasIncomingRequest] = await Promise.all([
-            isMine ? Promise.resolve(false) : hasFriend(req.user.usernameKey, user.usernameKey),
-            isMine ? Promise.resolve(false) : hasPendingRequest(req.user.usernameKey, user.usernameKey),
-            isMine ? Promise.resolve(false) : hasPendingRequest(user.usernameKey, req.user.usernameKey)
-        ]);
+        if (!isMine) {
+            isFriend = await hasFriend(viewerKey, user.usernameKey);
+            if (!isFriend) {
+                hasIncomingRequest = await hasPendingRequest(user.usernameKey, viewerKey);
+                hasOutgoingRequest = await hasPendingRequest(viewerKey, user.usernameKey);
+            }
+        }
 
         return res.json({
             success: true,
@@ -1288,16 +1361,14 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                 friendCount,
                 postCount: postCountResult.rows[0].count,
                 storyCount: storyCountResult.rows[0].count,
-                repostCount: repostedPosts.length,
-                likedVideoCount: likedVideos.length,
                 online: isUserOnline(user.username),
                 createdAt: user.createdAt,
                 mine: isMine,
                 isFriend,
-                hasOutgoingRequest,
                 hasIncomingRequest,
+                hasOutgoingRequest,
                 posts,
-                repostedPosts,
+                reposts,
                 likedVideos
             }
         });
@@ -1331,7 +1402,7 @@ app.post("/api/profile", requireAuth, async (req, res) => {
             });
         }
 
-        if (cover !== undefined && cover !== "" && !validImage(cover, 10 * 1024 * 1024)) {
+        if (cover !== undefined && cover !== "" && !validImage(cover, 14 * 1024 * 1024)) {
             return res.status(400).json({
                 success: false,
                 ok: false,
@@ -1421,8 +1492,6 @@ app.get("/api/user/:username", async (req, res) => {
             });
         }
 
-        const friendCount = await getFriendCount(user.usernameKey);
-
         return res.json({
             ok: true,
             user: {
@@ -1430,7 +1499,6 @@ app.get("/api/user/:username", async (req, res) => {
                 avatar: user.avatar,
                 bio: user.bio,
                 cover: user.cover,
-                friendCount,
                 online: isUserOnline(user.username)
             }
         });
@@ -1473,33 +1541,47 @@ async function getConversation(userA, userB) {
             image,
             message_time AS time,
             reply_username,
-            reply_text
+            reply_text,
+            shared_post
         FROM messages
         WHERE conversation_key = $1
         ORDER BY message_time ASC
         LIMIT 5000
     `, [key]);
 
-    return result.rows.map(row => ({
-        id: row.id,
-        username: row.username,
-        avatar: row.avatar || "",
-        text: row.text || "",
-        image: row.image || "",
-        time: Number(row.time),
-        reply: row.reply_username || row.reply_text
-            ? {
-                username: row.reply_username || "",
-                text: row.reply_text || ""
-            }
-            : null
-    }));
+    return result.rows.map(row => {
+        let parsedSharedPost = null;
+        if (row.shared_post) {
+            try {
+                parsedSharedPost = JSON.parse(row.shared_post);
+            } catch {}
+        }
+
+        return {
+            id: row.id,
+            username: row.username,
+            avatar: row.avatar || "",
+            text: row.text || "",
+            image: row.image || "",
+            time: Number(row.time),
+            reply: row.reply_username || row.reply_text
+                ? {
+                    username: row.reply_username || "",
+                    text: row.reply_text || ""
+                }
+                : null,
+            sharedPost: parsedSharedPost
+        };
+    });
 }
 
 async function storeMessage(from, to, message) {
 
     const conversation = conversationKey(from, to);
     const sender = await getUser(from);
+    const sharedPostJSON = message.sharedPost
+        ? JSON.stringify(message.sharedPost)
+        : "";
 
     await pool.query(`
         INSERT INTO messages (
@@ -1513,9 +1595,10 @@ async function storeMessage(from, to, message) {
             image,
             message_time,
             reply_username,
-            reply_text
+            reply_text,
+            shared_post
         )
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
         ON CONFLICT (id) DO NOTHING
     `, [
         message.id,
@@ -1528,7 +1611,8 @@ async function storeMessage(from, to, message) {
         message.image || "",
         message.time,
         message.reply?.username || "",
-        message.reply?.text || ""
+        message.reply?.text || "",
+        sharedPostJSON
     ]);
 
     return message;
@@ -1573,7 +1657,7 @@ app.get("/api/messages", requireAuth, async (req, res) => {
 });
 
 /* =========================================================
-   SOCIAL POSTS + REACTIONS (LIKE/HEART/HAHA) + COMMENTS + REPOST
+   SOCIAL POSTS + 6 REACTIONS + COMMENTS/REPLIES + REPOSTS
 ========================================================= */
 
 async function attachPostMeta(posts, currentUserKey) {
@@ -1581,63 +1665,62 @@ async function attachPostMeta(posts, currentUserKey) {
 
     const postIds = posts.map(p => p.id);
 
-    const reactionsRes = await pool.query(`
-        SELECT post_id, user_key, type
-        FROM post_reactions
-        WHERE post_id = ANY($1::text[])
-    `, [postIds]);
-
-    const commentsRes = await pool.query(`
-        SELECT
-            c.id,
-            c.post_id,
-            c.parent_id,
-            c.author_key,
-            c.author_username,
-            COALESCE(u.avatar, c.author_avatar, '') AS avatar,
-            c.content,
-            c.created_at
-        FROM post_comments c
-        LEFT JOIN users u ON u.username_key = c.author_key
-        WHERE c.post_id = ANY($1::text[])
-        ORDER BY c.created_at ASC
-    `, [postIds]);
-
-    const storyShareRes = await pool.query(`
-        SELECT shared_post_id, COUNT(*)::int AS share_count
-        FROM stories
-        WHERE shared_post_id = ANY($1::text[])
-        GROUP BY shared_post_id
-    `, [postIds]);
-
-    const repostRes = await pool.query(`
-        SELECT post_id, user_key
-        FROM post_reposts
-        WHERE post_id = ANY($1::text[])
-    `, [postIds]);
+    const [
+        reactionsRes,
+        commentsRes,
+        repostsRes,
+        storyShareRes
+    ] = await Promise.all([
+        pool.query(`
+            SELECT post_id, user_key, type, created_at
+            FROM post_reactions
+            WHERE post_id = ANY($1::text[])
+            ORDER BY created_at ASC
+        `, [postIds]),
+        pool.query(`
+            SELECT
+                c.id,
+                c.post_id,
+                c.author_key,
+                c.author_username,
+                COALESCE(u.avatar, c.author_avatar, '') AS avatar,
+                c.content,
+                c.parent_id,
+                c.reply_to_username,
+                c.created_at
+            FROM post_comments c
+            LEFT JOIN users u ON u.username_key = c.author_key
+            WHERE c.post_id = ANY($1::text[])
+            ORDER BY c.created_at ASC
+        `, [postIds]),
+        pool.query(`
+            SELECT post_id, user_key
+            FROM post_reposts
+            WHERE post_id = ANY($1::text[])
+        `, [postIds]),
+        pool.query(`
+            SELECT shared_post_id, COUNT(*)::int AS share_count
+            FROM stories
+            WHERE shared_post_id = ANY($1::text[])
+            GROUP BY shared_post_id
+        `, [postIds])
+    ]);
 
     const reactionMap = new Map();
     for (const r of reactionsRes.rows) {
         if (!reactionMap.has(r.post_id)) {
             reactionMap.set(r.post_id, {
-                likes: 0,
-                hearts: 0,
-                hahas: 0,
-                liked: false,
-                hearted: false,
-                hahaed: false
+                counts: emptyReactionCounts(),
+                total: 0,
+                myReaction: null
             });
         }
         const item = reactionMap.get(r.post_id);
-        if (r.type === "like") {
-            item.likes += 1;
-            if (r.user_key === currentUserKey) item.liked = true;
-        } else if (r.type === "heart") {
-            item.hearts += 1;
-            if (r.user_key === currentUserKey) item.hearted = true;
-        } else if (r.type === "haha") {
-            item.hahas += 1;
-            if (r.user_key === currentUserKey) item.hahaed = true;
+        const type = VALID_REACTIONS.includes(r.type) ? r.type : "like";
+        item.counts[type] += 1;
+        item.total += 1;
+        if (r.user_key === currentUserKey) {
+            item.myReaction = type;
         }
     }
 
@@ -1647,13 +1730,26 @@ async function attachPostMeta(posts, currentUserKey) {
         commentMap.get(c.post_id).push({
             id: c.id,
             postId: c.post_id,
-            parentId: c.parent_id || null,
             username: c.author_username,
             avatar: c.avatar || "",
             content: c.content,
+            parentId: c.parent_id || null,
+            replyToUsername: c.reply_to_username || "",
             createdAt: Number(c.created_at),
             mine: c.author_key === currentUserKey
         });
+    }
+
+    const repostMap = new Map();
+    for (const rp of repostsRes.rows) {
+        if (!repostMap.has(rp.post_id)) {
+            repostMap.set(rp.post_id, { count: 0, reposted: false });
+        }
+        const entry = repostMap.get(rp.post_id);
+        entry.count += 1;
+        if (rp.user_key === currentUserKey) {
+            entry.reposted = true;
+        }
     }
 
     const shareMap = new Map();
@@ -1661,37 +1757,28 @@ async function attachPostMeta(posts, currentUserKey) {
         shareMap.set(s.shared_post_id, Number(s.share_count));
     }
 
-    const repostMap = new Map();
-    for (const rp of repostRes.rows) {
-        if (!repostMap.has(rp.post_id)) {
-            repostMap.set(rp.post_id, { count: 0, reposted: false });
-        }
-        const info = repostMap.get(rp.post_id);
-        info.count += 1;
-        if (rp.user_key === currentUserKey) info.reposted = true;
-    }
-
     return posts.map(p => {
         const meta = reactionMap.get(p.id) || {
-            likes: 0,
-            hearts: 0,
-            hahas: 0,
-            liked: false,
-            hearted: false,
-            hahaed: false
+            counts: emptyReactionCounts(),
+            total: 0,
+            myReaction: null
         };
-        const rpInfo = repostMap.get(p.id) || { count: 0, reposted: false };
+        const rpMeta = repostMap.get(p.id) || {
+            count: 0,
+            reposted: false
+        };
+
         return {
             ...p,
-            video: p.video || "",
-            likesCount: meta.likes,
-            heartsCount: meta.hearts,
-            hahasCount: meta.hahas,
-            liked: meta.liked,
-            hearted: meta.hearted,
-            hahaed: meta.hahaed,
-            repostsCount: rpInfo.count,
-            reposted: rpInfo.reposted,
+            reactionCounts: meta.counts,
+            reactionsTotal: meta.total,
+            myReaction: meta.myReaction,
+            likesCount: meta.counts.like,
+            heartsCount: meta.counts.heart,
+            liked: meta.myReaction === "like",
+            hearted: meta.myReaction === "heart",
+            repostsCount: rpMeta.count,
+            reposted: rpMeta.reposted,
             sharesToStoryCount: shareMap.get(p.id) || 0,
             comments: commentMap.get(p.id) || []
         };
@@ -1716,7 +1803,7 @@ app.post("/api/posts", requireAuth, async (req, res) => {
             });
         }
 
-        if (image && !validImage(image, 10 * 1024 * 1024)) {
+        if (image && !validImage(image, 14 * 1024 * 1024)) {
             return res.status(400).json({
                 success: false,
                 ok: false,
@@ -1724,11 +1811,11 @@ app.post("/api/posts", requireAuth, async (req, res) => {
             });
         }
 
-        if (video && !validVideo(video, 25 * 1024 * 1024)) {
+        if (video && !validVideo(video, 45 * 1024 * 1024)) {
             return res.status(400).json({
                 success: false,
                 ok: false,
-                message: "Video bài viết không hợp lệ hoặc quá lớn."
+                message: "Video bài viết không hợp lệ hoặc quá lớn (tối đa 30MB)."
             });
         }
 
@@ -1777,12 +1864,13 @@ app.post("/api/posts", requireAuth, async (req, res) => {
             video: post.video,
             time: post.created_at,
             createdAt: post.created_at,
+            reactionCounts: emptyReactionCounts(),
+            reactionsTotal: 0,
+            myReaction: null,
             likesCount: 0,
             heartsCount: 0,
-            hahasCount: 0,
             liked: false,
             hearted: false,
-            hahaed: false,
             repostsCount: 0,
             reposted: false,
             sharesToStoryCount: 0,
@@ -1813,7 +1901,7 @@ app.post("/api/posts", requireAuth, async (req, res) => {
 app.get("/api/posts", requireAuth, async (req, res) => {
     try {
         const limit = Math.min(
-            Math.max(Number.parseInt(req.query.limit, 10) || 30, 1),
+            Math.max(Number.parseInt(req.query.limit, 10) || 50, 1),
             100
         );
 
@@ -1877,7 +1965,119 @@ app.get("/api/posts", requireAuth, async (req, res) => {
     }
 });
 
-/* REPOST POST (TIKTOK STYLE) */
+/* REACT TO POST (6 EMOTIONS, TOGGLE/SWITCH) */
+
+app.post("/api/posts/:id/react", requireAuth, async (req, res) => {
+    const client = await pool.connect();
+
+    try {
+        const postId = String(req.params.id || "").slice(0, 150);
+        const requestedType = String(req.body?.type || "like").toLowerCase();
+        const type = VALID_REACTIONS.includes(requestedType) ? requestedType : "like";
+        const userKey = req.user.usernameKey;
+
+        const postExists = await client.query(
+            `SELECT id FROM posts WHERE id = $1 LIMIT 1`,
+            [postId]
+        );
+
+        if (!postExists.rows.length) {
+            return res.status(404).json({
+                ok: false,
+                success: false,
+                message: "Không tìm thấy bài viết."
+            });
+        }
+
+        await client.query("BEGIN");
+
+        const existingSame = await client.query(`
+            SELECT id
+            FROM post_reactions
+            WHERE post_id = $1 AND user_key = $2 AND type = $3
+            LIMIT 1
+        `, [postId, userKey, type]);
+
+        let myReaction = null;
+
+        if (existingSame.rows.length) {
+            await client.query(
+                `DELETE FROM post_reactions WHERE post_id = $1 AND user_key = $2`,
+                [postId, userKey]
+            );
+            myReaction = null;
+        } else {
+            await client.query(
+                `DELETE FROM post_reactions WHERE post_id = $1 AND user_key = $2`,
+                [postId, userKey]
+            );
+            await client.query(`
+                INSERT INTO post_reactions (
+                    id,
+                    post_id,
+                    user_key,
+                    type,
+                    created_at
+                )
+                VALUES ($1,$2,$3,$4,$5)
+            `, [createID(), postId, userKey, type, now()]);
+            myReaction = type;
+        }
+
+        const countsRes = await client.query(`
+            SELECT type, COUNT(*)::int AS cnt
+            FROM post_reactions
+            WHERE post_id = $1
+            GROUP BY type
+        `, [postId]);
+
+        await client.query("COMMIT");
+
+        const reactionCounts = emptyReactionCounts();
+        let reactionsTotal = 0;
+
+        for (const row of countsRes.rows) {
+            const k = VALID_REACTIONS.includes(row.type) ? row.type : "like";
+            reactionCounts[k] += Number(row.cnt);
+            reactionsTotal += Number(row.cnt);
+        }
+
+        const payload = {
+            postId,
+            myReaction,
+            byUser: req.user.username,
+            reactionCounts,
+            reactionsTotal,
+            likesCount: reactionCounts.like,
+            heartsCount: reactionCounts.heart
+        };
+
+        io.emit("post_reacted", payload);
+
+        return res.json({
+            ok: true,
+            success: true,
+            ...payload
+        });
+
+    } catch (error) {
+        try {
+            await client.query("ROLLBACK");
+        } catch {}
+
+        console.error("[POST REACT]", error);
+
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            message: "Không thể cập nhật cảm xúc bài viết."
+        });
+    } finally {
+        client.release();
+    }
+});
+
+/* REPOST (TIKTOK-STYLE) */
 
 app.post("/api/posts/:id/repost", requireAuth, async (req, res) => {
     try {
@@ -1927,27 +2127,29 @@ app.post("/api/posts/:id/repost", requireAuth, async (req, res) => {
         }
 
         const countRes = await pool.query(
-            `SELECT COUNT(*)::int AS reposts_count FROM post_reposts WHERE post_id = $1`,
+            `SELECT COUNT(*)::int AS cnt FROM post_reposts WHERE post_id = $1`,
             [postId]
         );
 
-        const payload = {
-            postId,
-            reposted,
-            byUser: req.user.username,
-            repostsCount: countRes.rows[0].reposts_count
-        };
+        const repostsCount = Number(countRes.rows[0].cnt);
 
-        io.emit("post_reposted", payload);
+        io.emit("post_reposted", {
+            postId,
+            byUser: req.user.username,
+            reposted,
+            repostsCount
+        });
 
         return res.json({
             ok: true,
             success: true,
-            ...payload
+            postId,
+            reposted,
+            repostsCount
         });
 
     } catch (error) {
-        console.error("[REPOST POST]", error);
+        console.error("[POST REPOST]", error);
 
         return res.status(500).json({
             ok: false,
@@ -1957,182 +2159,7 @@ app.post("/api/posts/:id/repost", requireAuth, async (req, res) => {
     }
 });
 
-/* SHARE POST TO FRIEND VIA DIRECT MESSAGE */
-
-app.post("/api/posts/:id/share-dm", requireAuth, async (req, res) => {
-    try {
-        const postId = String(req.params.id || "").slice(0, 150);
-        const targetUsername = cleanUsername(req.body?.to || req.body?.username);
-        const note = cleanText(req.body?.note, 500);
-
-        if (!targetUsername) {
-            return res.status(400).json({
-                ok: false,
-                success: false,
-                message: "Thiếu người nhận."
-            });
-        }
-
-        const receiver = await getUser(targetUsername);
-        if (!receiver) {
-            return res.status(404).json({
-                ok: false,
-                success: false,
-                message: "Không tìm thấy người nhận."
-            });
-        }
-
-        const postRes = await pool.query(
-            `SELECT id, author_username, content, image, video FROM posts WHERE id = $1 LIMIT 1`,
-            [postId]
-        );
-
-        if (!postRes.rows.length) {
-            return res.status(404).json({
-                ok: false,
-                success: false,
-                message: "Không tìm thấy bài viết."
-            });
-        }
-
-        const p = postRes.rows[0];
-        const summary = [
-            `[Chia sẻ bài viết của ${p.author_username}]`,
-            note ? `Lời nhắn: ${note}` : "",
-            p.content ? p.content.slice(0, 400) : (p.video ? "[Video]" : "[Ảnh]")
-        ].filter(Boolean).join("\n");
-
-        const msg = {
-            id: createID(),
-            username: req.user.username,
-            avatar: req.user.avatar || "",
-            text: summary,
-            image: p.image || "",
-            time: now(),
-            reply: null
-        };
-
-        await storeMessage(req.user.username, receiver.username, msg);
-
-        sendToUser(receiver.username, "private_message", {
-            ...msg,
-            from: req.user.username,
-            to: receiver.username,
-            mine: false
-        });
-
-        return res.json({
-            ok: true,
-            success: true,
-            message: `Đã chia sẻ bài viết cho ${receiver.username}.`
-        });
-
-    } catch (error) {
-        console.error("[SHARE DM]", error);
-
-        return res.status(500).json({
-            ok: false,
-            success: false,
-            message: "Không thể chia sẻ bài viết."
-        });
-    }
-});
-
-/* POST REACT (LIKE / HEART / HAHA) */
-
-app.post("/api/posts/:id/react", requireAuth, async (req, res) => {
-    try {
-        const postId = String(req.params.id || "").slice(0, 150);
-        const type = isValidReactionType(req.body?.type) ? req.body.type : "like";
-        const actorUsername = req.body?.asPeer && typeof req.body?.peerName === "string"
-            ? cleanUsername(req.body.peerName)
-            : req.user.username;
-        const userKey = normalizeUsername(actorUsername) || req.user.usernameKey;
-        const forceSet = req.body?.forceAdd === true;
-
-        const postExists = await pool.query(
-            `SELECT id FROM posts WHERE id = $1 LIMIT 1`,
-            [postId]
-        );
-
-        if (!postExists.rows.length) {
-            return res.status(404).json({
-                ok: false,
-                success: false,
-                message: "Không tìm thấy bài viết."
-            });
-        }
-
-        const existing = await pool.query(`
-            SELECT id
-            FROM post_reactions
-            WHERE post_id = $1 AND user_key = $2 AND type = $3
-            LIMIT 1
-        `, [postId, userKey, type]);
-
-        let active = false;
-
-        if (existing.rows.length && !forceSet) {
-            await pool.query(
-                `DELETE FROM post_reactions WHERE id = $1`,
-                [existing.rows[0].id]
-            );
-            active = false;
-        } else if (!existing.rows.length) {
-            await pool.query(`
-                INSERT INTO post_reactions (
-                    id,
-                    post_id,
-                    user_key,
-                    type,
-                    created_at
-                )
-                VALUES ($1,$2,$3,$4,$5)
-            `, [createID(), postId, userKey, type, now()]);
-            active = true;
-        } else {
-            active = true;
-        }
-
-        const counts = await pool.query(`
-            SELECT
-                COUNT(*) FILTER (WHERE type = 'like')::int AS likes_count,
-                COUNT(*) FILTER (WHERE type = 'heart')::int AS hearts_count,
-                COUNT(*) FILTER (WHERE type = 'haha')::int AS hahas_count
-            FROM post_reactions
-            WHERE post_id = $1
-        `, [postId]);
-
-        const payload = {
-            postId,
-            type,
-            active,
-            byUser: actorUsername || req.user.username,
-            likesCount: counts.rows[0].likes_count,
-            heartsCount: counts.rows[0].hearts_count,
-            hahasCount: counts.rows[0].hahas_count
-        };
-
-        io.emit("post_reacted", payload);
-
-        return res.json({
-            ok: true,
-            success: true,
-            ...payload
-        });
-
-    } catch (error) {
-        console.error("[POST REACT]", error);
-
-        return res.status(500).json({
-            ok: false,
-            success: false,
-            message: "Không thể cập nhật cảm xúc bài viết."
-        });
-    }
-});
-
-/* POST COMMENTS & REPLIES */
+/* POST COMMENTS + NESTED REPLIES */
 
 app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
     try {
@@ -2142,11 +2169,12 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
             SELECT
                 c.id,
                 c.post_id,
-                c.parent_id,
                 c.author_key,
                 c.author_username,
                 COALESCE(u.avatar, c.author_avatar, '') AS avatar,
                 c.content,
+                c.parent_id,
+                c.reply_to_username,
                 c.created_at
             FROM post_comments c
             LEFT JOIN users u ON u.username_key = c.author_key
@@ -2160,10 +2188,11 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
             comments: rows.rows.map(c => ({
                 id: c.id,
                 postId: c.post_id,
-                parentId: c.parent_id || null,
                 username: c.author_username,
                 avatar: c.avatar || "",
                 content: c.content,
+                parentId: c.parent_id || null,
+                replyToUsername: c.reply_to_username || "",
                 createdAt: Number(c.created_at),
                 mine: c.author_key === req.user.usernameKey
             }))
@@ -2187,6 +2216,7 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res) => {
         const parentId = req.body?.parentId
             ? String(req.body.parentId).slice(0, 150)
             : null;
+        const replyToUsername = cleanUsername(req.body?.replyToUsername || "");
 
         if (!content) {
             return res.status(400).json({
@@ -2209,27 +2239,14 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res) => {
             });
         }
 
-        if (parentId) {
-            const parentRes = await pool.query(
-                `SELECT id FROM post_comments WHERE id = $1 AND post_id = $2 LIMIT 1`,
-                [parentId, postId]
-            );
-            if (!parentRes.rows.length) {
-                return res.status(404).json({
-                    ok: false,
-                    success: false,
-                    message: "Không tìm thấy bình luận gốc để trả lời."
-                });
-            }
-        }
-
         const comment = {
             id: createID(),
             postId,
-            parentId,
             username: req.user.username,
             avatar: req.user.avatar || "",
             content,
+            parentId,
+            replyToUsername,
             createdAt: now(),
             mine: true
         };
@@ -2238,22 +2255,24 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res) => {
             INSERT INTO post_comments (
                 id,
                 post_id,
-                parent_id,
                 author_key,
                 author_username,
                 author_avatar,
                 content,
+                parent_id,
+                reply_to_username,
                 created_at
             )
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
         `, [
             comment.id,
             postId,
-            parentId,
             req.user.usernameKey,
             req.user.username,
             req.user.avatar || "",
             content,
+            parentId,
+            replyToUsername,
             comment.createdAt
         ]);
 
@@ -2272,6 +2291,65 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res) => {
             ok: false,
             success: false,
             message: "Không thể gửi bình luận."
+        });
+    }
+});
+
+app.delete("/api/posts/:id/comments/:commentId", requireAuth, async (req, res) => {
+    try {
+        const postId = String(req.params.id || "").slice(0, 150);
+        const commentId = String(req.params.commentId || "").slice(0, 150);
+        const userKey = req.user.usernameKey;
+
+        const commentRes = await pool.query(`
+            SELECT c.id, c.author_key, p.author_key AS post_owner_key
+            FROM post_comments c
+            LEFT JOIN posts p ON p.id = c.post_id
+            WHERE c.id = $1 AND c.post_id = $2
+            LIMIT 1
+        `, [commentId, postId]);
+
+        if (!commentRes.rows.length) {
+            return res.status(404).json({
+                ok: false,
+                success: false,
+                message: "Không tìm thấy bình luận."
+            });
+        }
+
+        const row = commentRes.rows[0];
+        if (row.author_key !== userKey && row.post_owner_key !== userKey) {
+            return res.status(403).json({
+                ok: false,
+                success: false,
+                message: "Bạn không có quyền xóa bình luận này."
+            });
+        }
+
+        await pool.query(
+            `DELETE FROM post_comments WHERE id = $1 OR parent_id = $1`,
+            [commentId]
+        );
+
+        io.emit("post_comment_deleted", {
+            postId,
+            commentId
+        });
+
+        return res.json({
+            ok: true,
+            success: true,
+            postId,
+            commentId
+        });
+
+    } catch (error) {
+        console.error("[DELETE COMMENT]", error);
+
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            message: "Không thể xóa bình luận."
         });
     }
 });
@@ -2341,7 +2419,7 @@ app.delete("/api/posts/:id", requireAuth, async (req, res) => {
 });
 
 /* =========================================================
-   STORIES + SHARE POST TO STORY + LIKE STORY
+   STORIES (24H) + SHARE POST TO STORY + LIKE + DELETE
 ========================================================= */
 
 app.post("/api/stories", requireAuth, async (req, res) => {
@@ -2349,12 +2427,16 @@ app.post("/api/stories", requireAuth, async (req, res) => {
         const sharedPostId = req.body?.sharedPostId
             ? String(req.body.sharedPostId).slice(0, 150)
             : null;
-        let text = cleanText(req.body?.text, 2000);
+        let text = cleanText(req.body?.caption || req.body?.text, 2000);
         let image = typeof req.body?.image === "string"
             ? req.body.image
             : "";
+        let video = typeof req.body?.video === "string"
+            ? req.body.video
+            : "";
+        const bgColor = cleanText(req.body?.bgColor, 40);
 
-        if (image && !validImage(image, 10 * 1024 * 1024)) {
+        if (image && !validImage(image, 14 * 1024 * 1024)) {
             return res.status(400).json({
                 ok: false,
                 success: false,
@@ -2362,9 +2444,17 @@ app.post("/api/stories", requireAuth, async (req, res) => {
             });
         }
 
+        if (video && !validVideo(video, 45 * 1024 * 1024)) {
+            return res.status(400).json({
+                ok: false,
+                success: false,
+                message: "Video Story không hợp lệ hoặc quá lớn."
+            });
+        }
+
         if (sharedPostId) {
             const postRes = await pool.query(
-                `SELECT id, author_username, content, image FROM posts WHERE id = $1 LIMIT 1`,
+                `SELECT id, author_username, content, image, video FROM posts WHERE id = $1 LIMIT 1`,
                 [sharedPostId]
             );
 
@@ -2385,24 +2475,33 @@ app.post("/api/stories", requireAuth, async (req, res) => {
             if (!image && p.image) {
                 image = p.image;
             }
+            if (!video && p.video) {
+                video = p.video;
+            }
         }
 
-        if (!text && !image) {
+        if (!text && !image && !video) {
             return res.status(400).json({
                 ok: false,
                 success: false,
-                message: "Story cần có nội dung hoặc hình ảnh."
+                message: "Story cần có nội dung, hình ảnh hoặc video."
             });
         }
+
+        const createdAt = now();
 
         const story = {
             id: createID(),
             username: req.user.username,
             avatar: req.user.avatar || "",
+            caption: text,
             text,
             image,
+            video,
+            bgColor,
             sharedPostId,
-            createdAt: now(),
+            createdAt,
+            expiresAt: createdAt + STORY_TTL_MS,
             likesCount: 0,
             liked: false,
             mine: true
@@ -2416,10 +2515,12 @@ app.post("/api/stories", requireAuth, async (req, res) => {
                 author_avatar,
                 text,
                 image,
+                video,
+                bg_color,
                 shared_post_id,
                 created_at
             )
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
         `, [
             story.id,
             req.user.usernameKey,
@@ -2427,6 +2528,8 @@ app.post("/api/stories", requireAuth, async (req, res) => {
             req.user.avatar || "",
             story.text,
             story.image,
+            story.video,
+            story.bgColor,
             story.sharedPostId,
             story.createdAt
         ]);
@@ -2449,7 +2552,7 @@ app.post("/api/stories", requireAuth, async (req, res) => {
         return res.status(201).json({
             ok: true,
             success: true,
-            message: "Đã đăng Story.",
+            message: "Đã đăng Story 24h.",
             story
         });
 
@@ -2467,6 +2570,7 @@ app.post("/api/stories", requireAuth, async (req, res) => {
 app.get("/api/stories", requireAuth, async (req, res) => {
     try {
         const userKey = req.user.usernameKey;
+        const cutoff = now() - STORY_TTL_MS;
 
         const rows = await pool.query(`
             SELECT
@@ -2476,6 +2580,8 @@ app.get("/api/stories", requireAuth, async (req, res) => {
                 COALESCE(u.avatar, s.author_avatar, '') AS avatar,
                 s.text,
                 s.image,
+                COALESCE(s.video, '') AS video,
+                COALESCE(s.bg_color, '') AS bg_color,
                 s.shared_post_id,
                 s.created_at,
                 COUNT(sl.id)::int AS likes_count,
@@ -2483,26 +2589,34 @@ app.get("/api/stories", requireAuth, async (req, res) => {
             FROM stories s
             LEFT JOIN users u ON u.username_key = s.author_key
             LEFT JOIN story_likes sl ON sl.story_id = s.id
+            WHERE s.created_at > $2
             GROUP BY s.id, u.avatar
             ORDER BY s.created_at DESC
             LIMIT 100
-        `, [userKey]);
+        `, [userKey, cutoff]);
 
         return res.json({
             ok: true,
             success: true,
-            stories: rows.rows.map(r => ({
-                id: r.id,
-                username: r.author_username,
-                avatar: r.avatar || "",
-                text: r.text || "",
-                image: r.image || "",
-                sharedPostId: r.shared_post_id || null,
-                createdAt: Number(r.created_at),
-                likesCount: Number(r.likes_count),
-                liked: !!r.liked,
-                mine: r.author_key === userKey
-            }))
+            stories: rows.rows.map(r => {
+                const createdAt = Number(r.created_at);
+                return {
+                    id: r.id,
+                    username: r.author_username,
+                    avatar: r.avatar || "",
+                    caption: r.text || "",
+                    text: r.text || "",
+                    image: r.image || "",
+                    video: r.video || "",
+                    bgColor: r.bg_color || "",
+                    sharedPostId: r.shared_post_id || null,
+                    createdAt,
+                    expiresAt: createdAt + STORY_TTL_MS,
+                    likesCount: Number(r.likes_count),
+                    liked: !!r.liked,
+                    mine: r.author_key === userKey
+                };
+            })
         });
 
     } catch (error) {
@@ -2593,6 +2707,45 @@ app.post("/api/stories/:id/like", requireAuth, async (req, res) => {
     }
 });
 
+app.delete("/api/stories/:id", requireAuth, async (req, res) => {
+    try {
+        const storyId = String(req.params.id || "").slice(0, 150);
+
+        const delRes = await pool.query(`
+            DELETE FROM stories
+            WHERE id = $1 AND author_key = $2
+            RETURNING id
+        `, [storyId, req.user.usernameKey]);
+
+        if (!delRes.rows.length) {
+            return res.status(404).json({
+                ok: false,
+                success: false,
+                message: "Không tìm thấy Story hoặc bạn không có quyền xóa."
+            });
+        }
+
+        await pool.query(`DELETE FROM story_likes WHERE story_id = $1`, [storyId]);
+
+        io.emit("story_deleted", { id: storyId });
+
+        return res.json({
+            ok: true,
+            success: true,
+            id: storyId
+        });
+
+    } catch (error) {
+        console.error("[DELETE STORY]", error);
+
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            message: "Không thể xóa Story."
+        });
+    }
+});
+
 /* =========================================================
    FRIENDS
 ========================================================= */
@@ -2654,6 +2807,8 @@ async function hasPendingRequest(from, to) {
     return result.rows.length > 0;
 }
 
+/* FRIEND COUNT */
+
 app.get("/api/friends/count/:username", requireAuth, async (req, res) => {
     try {
         const key = normalizeUsername(req.params.username);
@@ -2685,6 +2840,8 @@ app.get("/api/friends/count/:username", requireAuth, async (req, res) => {
         });
     }
 });
+
+/* FRIEND LIST */
 
 app.get("/api/friends/:username", requireAuth, async (req, res) => {
     try {
@@ -2738,6 +2895,8 @@ app.get("/api/friends/:username", requireAuth, async (req, res) => {
         });
     }
 });
+
+/* FRIEND REQUEST LIST */
 
 app.get("/api/friend-requests/:username", requireAuth, async (req, res) => {
     try {
@@ -2793,6 +2952,8 @@ app.get("/api/friend-requests/:username", requireAuth, async (req, res) => {
         });
     }
 });
+
+/* REMOVE FRIEND */
 
 app.delete("/api/friends/:username", requireAuth, async (req, res) => {
     try {
@@ -2857,7 +3018,7 @@ app.delete("/api/friends/:username", requireAuth, async (req, res) => {
 });
 
 /* =========================================================
-   GROUPS API + ROLE MANAGEMENT + GROUP PROFILE EDIT
+   GROUPS API + ROLES + MEMBER AVATARS + GROUP CHAT
 ========================================================= */
 
 async function getGroupMemberCount(groupId) {
@@ -2878,11 +3039,75 @@ async function getGroupMemberRole(groupId, usernameKey) {
         LIMIT 1
     `, [groupId, usernameKey]);
 
-    return result.rows[0]?.role || null;
+    return result.rows.length ? result.rows[0].role : null;
 }
 
 async function isGroupMember(groupId, usernameKey) {
-    return Boolean(await getGroupMemberRole(groupId, usernameKey));
+    return (await getGroupMemberRole(groupId, usernameKey)) !== null;
+}
+
+async function getGroupMemberAvatarsMap(groupIds) {
+    const map = new Map();
+    if (!groupIds.length) return map;
+
+    const result = await pool.query(`
+        SELECT
+            gm.group_id,
+            gm.username,
+            COALESCE(u.avatar, '') AS avatar
+        FROM group_members gm
+        LEFT JOIN users u ON u.username_key = gm.user_key
+        WHERE gm.group_id = ANY($1::text[])
+        ORDER BY
+            CASE
+                WHEN gm.role = 'owner' THEN 0
+                WHEN gm.role = 'admin' THEN 1
+                WHEN gm.role = 'moderator' THEN 2
+                ELSE 3
+            END,
+            gm.joined_at ASC
+    `, [groupIds]);
+
+    for (const row of result.rows) {
+        if (!map.has(row.group_id)) map.set(row.group_id, []);
+        const list = map.get(row.group_id);
+        if (list.length < 15) {
+            list.push({
+                username: row.username,
+                avatar: row.avatar || ""
+            });
+        }
+    }
+
+    return map;
+}
+
+async function getGroupMessages(groupId, limit = 100) {
+    const result = await pool.query(`
+        SELECT
+            gm.id,
+            gm.group_id,
+            gm.sender_username AS username,
+            COALESCE(u.avatar, gm.sender_avatar, '') AS avatar,
+            gm.text,
+            gm.image,
+            gm.message_time AS time
+        FROM group_messages gm
+        LEFT JOIN users u ON u.username_key = gm.sender_key
+        WHERE gm.group_id = $1
+        ORDER BY gm.message_time ASC
+        LIMIT $2
+    `, [groupId, limit]);
+
+    return result.rows.map(r => ({
+        id: r.id,
+        groupId: r.group_id,
+        username: r.username,
+        avatar: r.avatar || "",
+        text: r.text || "",
+        image: r.image || "",
+        time: Number(r.time)
+    }));
 }
 
 async function getGroupData(groupId, userKey) {
@@ -2902,7 +3127,10 @@ async function getGroupData(groupId, userKey) {
 
     const row = result.rows[0];
     const role = await getGroupMemberRole(groupId, userKey);
-    const member = Boolean(role);
+    const member = role !== null;
+    const isOwner = row.owner_key === userKey;
+    const avatarsMap = await getGroupMemberAvatarsMap([groupId]);
+    const memberAvatars = avatarsMap.get(groupId) || [];
 
     if (row.privacy === "private" && !member) {
         return {
@@ -2912,9 +3140,10 @@ async function getGroupData(groupId, userKey) {
             avatar: row.avatar || "",
             cover: row.cover || "",
             owner: row.owner_username,
-            myRole: null,
             privacy: row.privacy,
             memberCount: Number(row.member_count),
+            memberAvatars: [],
+            myRole: null,
             isMember: false,
             isOwner: false,
             restricted: true,
@@ -2929,14 +3158,17 @@ async function getGroupData(groupId, userKey) {
         avatar: row.avatar || "",
         cover: row.cover || "",
         owner: row.owner_username,
-        myRole: role || (row.owner_key === userKey ? "owner" : null),
         privacy: row.privacy,
         memberCount: Number(row.member_count),
+        memberAvatars,
+        myRole: isOwner ? "owner" : (role || null),
         isMember: member,
-        isOwner: row.owner_key === userKey,
+        isOwner,
         createdAt: Number(row.created_at)
     };
 }
+
+/* CREATE GROUP */
 
 app.post("/api/groups", requireAuth, async (req, res) => {
     try {
@@ -2967,7 +3199,7 @@ app.post("/api/groups", requireAuth, async (req, res) => {
             });
         }
 
-        if (cover && !validImage(cover, 10 * 1024 * 1024)) {
+        if (cover && !validImage(cover, 14 * 1024 * 1024)) {
             return res.status(400).json({
                 ok: false,
                 message: "Ảnh bìa nhóm không hợp lệ."
@@ -3037,7 +3269,12 @@ app.post("/api/groups", requireAuth, async (req, res) => {
 
         const group = await getGroupData(groupId, user.usernameKey);
 
-        io.emit("group_created", group);
+        io.emit("group_created", {
+            ...group,
+            isMember: false,
+            isOwner: false,
+            myRole: null
+        });
 
         return res.status(201).json({
             ok: true,
@@ -3079,10 +3316,11 @@ async function handleUpdateGroup(req, res) {
         }
 
         const currentGroup = groupRes.rows[0];
-        const memberRole = await getGroupMemberRole(groupId, req.user.usernameKey);
-        const canEdit = currentGroup.owner_key === req.user.usernameKey || memberRole === "admin";
+        const myRole = currentGroup.owner_key === req.user.usernameKey
+            ? "owner"
+            : await getGroupMemberRole(groupId, req.user.usernameKey);
 
-        if (!canEdit) {
+        if (myRole !== "owner" && myRole !== "admin") {
             return res.status(403).json({
                 ok: false,
                 success: false,
@@ -3126,7 +3364,7 @@ async function handleUpdateGroup(req, res) {
             });
         }
 
-        if (cover && !validImage(cover, 10 * 1024 * 1024)) {
+        if (cover && !validImage(cover, 14 * 1024 * 1024)) {
             return res.status(400).json({
                 ok: false,
                 success: false,
@@ -3147,7 +3385,16 @@ async function handleUpdateGroup(req, res) {
 
         const updatedGroup = await getGroupData(groupId, req.user.usernameKey);
 
-        io.emit("group_updated", updatedGroup);
+        io.emit("group_updated", {
+            id: updatedGroup.id,
+            name: updatedGroup.name,
+            description: updatedGroup.description,
+            avatar: updatedGroup.avatar,
+            cover: updatedGroup.cover,
+            privacy: updatedGroup.privacy,
+            memberCount: updatedGroup.memberCount,
+            memberAvatars: updatedGroup.memberAvatars
+        });
 
         return res.json({
             ok: true,
@@ -3170,107 +3417,7 @@ async function handleUpdateGroup(req, res) {
 app.patch("/api/groups/:id", requireAuth, handleUpdateGroup);
 app.post("/api/groups/:id/update", requireAuth, handleUpdateGroup);
 
-/* ASSIGN GROUP MEMBER ROLE - OWNER OR ADMIN */
-
-app.post("/api/groups/:id/members/:username/role", requireAuth, async (req, res) => {
-    try {
-        const groupId = String(req.params.id || "").slice(0, 150);
-        const targetKey = normalizeUsername(req.params.username);
-        const nextRole = String(req.body?.role || "").trim().toLowerCase();
-
-        if (!isValidGroupRole(nextRole)) {
-            return res.status(400).json({
-                ok: false,
-                success: false,
-                message: "Role không hợp lệ (chỉ hỗ trợ admin, mod, member)."
-            });
-        }
-
-        const groupRes = await pool.query(
-            `SELECT id, owner_key FROM social_groups WHERE id = $1 LIMIT 1`,
-            [groupId]
-        );
-
-        if (!groupRes.rows.length) {
-            return res.status(404).json({
-                ok: false,
-                success: false,
-                message: "Không tìm thấy nhóm."
-            });
-        }
-
-        const group = groupRes.rows[0];
-        const actorRole = await getGroupMemberRole(groupId, req.user.usernameKey);
-        const isOwner = group.owner_key === req.user.usernameKey;
-
-        if (!isOwner && actorRole !== "admin") {
-            return res.status(403).json({
-                ok: false,
-                success: false,
-                message: "Bạn không có quyền cấp role trong nhóm này."
-            });
-        }
-
-        if (targetKey === group.owner_key) {
-            return res.status(400).json({
-                ok: false,
-                success: false,
-                message: "Không thể thay đổi role của chủ nhóm."
-            });
-        }
-
-        const targetMember = await pool.query(
-            `SELECT id, username, role FROM group_members WHERE group_id = $1 AND user_key = $2 LIMIT 1`,
-            [groupId, targetKey]
-        );
-
-        if (!targetMember.rows.length) {
-            return res.status(404).json({
-                ok: false,
-                success: false,
-                message: "Thành viên không tồn tại trong nhóm."
-            });
-        }
-
-        if (!isOwner && (targetMember.rows[0].role === "admin" || nextRole === "admin")) {
-            return res.status(403).json({
-                ok: false,
-                success: false,
-                message: "Chỉ chủ nhóm mới có thể cấp hoặc thu hồi quyền admin."
-            });
-        }
-
-        await pool.query(
-            `UPDATE group_members SET role = $1 WHERE group_id = $2 AND user_key = $3`,
-            [nextRole, groupId, targetKey]
-        );
-
-        const payload = {
-            groupId,
-            username: targetMember.rows[0].username,
-            role: nextRole,
-            byUser: req.user.username
-        };
-
-        io.emit("group_member_role_updated", payload);
-
-        return res.json({
-            ok: true,
-            success: true,
-            message: `Đã cấp role ${nextRole} cho ${targetMember.rows[0].username}.`,
-            ...payload
-        });
-
-    } catch (error) {
-        console.error("[GROUP ROLE]", error);
-
-        return res.status(500).json({
-            ok: false,
-            success: false,
-            message: "Không thể cập nhật role thành viên."
-        });
-    }
-});
+/* LIST GROUPS */
 
 app.get("/api/groups", requireAuth, async (req, res) => {
     try {
@@ -3288,7 +3435,8 @@ app.get("/api/groups", requireAuth, async (req, res) => {
                 g.privacy,
                 g.created_at,
                 COUNT(gm.id)::int AS member_count,
-                BOOL_OR(gm.user_key = $1) AS is_member
+                BOOL_OR(gm.user_key = $1) AS is_member,
+                MAX(CASE WHEN gm.user_key = $1 THEN gm.role ELSE NULL END) AS my_role
             FROM social_groups g
             LEFT JOIN group_members gm ON gm.group_id = g.id
             WHERE
@@ -3304,6 +3452,9 @@ app.get("/api/groups", requireAuth, async (req, res) => {
             LIMIT 100
         `, [userKey]);
 
+        const groupIds = result.rows.map(r => r.id);
+        const avatarsMap = await getGroupMemberAvatarsMap(groupIds);
+
         const groups = result.rows.map(row => ({
             id: row.id,
             name: row.name,
@@ -3313,6 +3464,8 @@ app.get("/api/groups", requireAuth, async (req, res) => {
             owner: row.owner_username,
             privacy: row.privacy,
             memberCount: Number(row.member_count),
+            memberAvatars: avatarsMap.get(row.id) || [],
+            myRole: row.owner_key === userKey ? "owner" : (row.my_role || null),
             isMember: !!row.is_member,
             isOwner: row.owner_key === userKey,
             createdAt: Number(row.created_at)
@@ -3334,8 +3487,12 @@ app.get("/api/groups", requireAuth, async (req, res) => {
     }
 });
 
+/* MY GROUPS */
+
 app.get("/api/my-groups", requireAuth, async (req, res) => {
     try {
+        const userKey = req.user.usernameKey;
+
         const result = await pool.query(`
             SELECT
                 g.id,
@@ -3347,15 +3504,19 @@ app.get("/api/my-groups", requireAuth, async (req, res) => {
                 g.owner_username,
                 g.privacy,
                 g.created_at,
+                mine.role AS my_role,
                 COUNT(all_members.id)::int AS member_count
             FROM group_members mine
             JOIN social_groups g ON g.id = mine.group_id
             LEFT JOIN group_members all_members
                 ON all_members.group_id = g.id
             WHERE mine.user_key = $1
-            GROUP BY g.id
+            GROUP BY g.id, mine.role
             ORDER BY g.created_at DESC
-        `, [req.user.usernameKey]);
+        `, [userKey]);
+
+        const groupIds = result.rows.map(r => r.id);
+        const avatarsMap = await getGroupMemberAvatarsMap(groupIds);
 
         const groups = result.rows.map(row => ({
             id: row.id,
@@ -3366,8 +3527,10 @@ app.get("/api/my-groups", requireAuth, async (req, res) => {
             owner: row.owner_username,
             privacy: row.privacy,
             memberCount: Number(row.member_count),
+            memberAvatars: avatarsMap.get(row.id) || [],
+            myRole: row.owner_key === userKey ? "owner" : (row.my_role || "member"),
             isMember: true,
-            isOwner: row.owner_key === req.user.usernameKey,
+            isOwner: row.owner_key === userKey,
             createdAt: Number(row.created_at)
         }));
 
@@ -3386,6 +3549,8 @@ app.get("/api/my-groups", requireAuth, async (req, res) => {
         });
     }
 });
+
+/* GROUP DETAIL */
 
 app.get("/api/groups/:id", requireAuth, async (req, res) => {
     try {
@@ -3424,6 +3589,8 @@ app.get("/api/groups/:id", requireAuth, async (req, res) => {
         });
     }
 });
+
+/* GROUP MEMBERS */
 
 app.get("/api/groups/:id/members", requireAuth, async (req, res) => {
     try {
@@ -3467,7 +3634,7 @@ app.get("/api/groups/:id/members", requireAuth, async (req, res) => {
                 CASE
                     WHEN gm.role = 'owner' THEN 0
                     WHEN gm.role = 'admin' THEN 1
-                    WHEN gm.role = 'mod' THEN 2
+                    WHEN gm.role = 'moderator' THEN 2
                     ELSE 3
                 END,
                 gm.joined_at ASC
@@ -3496,6 +3663,153 @@ app.get("/api/groups/:id/members", requireAuth, async (req, res) => {
         });
     }
 });
+
+/* ASSIGN / UPDATE GROUP MEMBER ROLE */
+
+app.post("/api/groups/:id/members/:username/role", requireAuth, async (req, res) => {
+    try {
+        const groupId = String(req.params.id || "").slice(0, 150);
+        const targetKey = normalizeUsername(req.params.username);
+        const newRole = String(req.body?.role || "").toLowerCase();
+
+        if (!VALID_GROUP_ROLES.includes(newRole)) {
+            return res.status(400).json({
+                ok: false,
+                success: false,
+                message: "Role không hợp lệ."
+            });
+        }
+
+        const groupRes = await pool.query(
+            `SELECT id, owner_key FROM social_groups WHERE id = $1 LIMIT 1`,
+            [groupId]
+        );
+
+        if (!groupRes.rows.length) {
+            return res.status(404).json({
+                ok: false,
+                success: false,
+                message: "Không tìm thấy nhóm."
+            });
+        }
+
+        const ownerKey = groupRes.rows[0].owner_key;
+        const actorKey = req.user.usernameKey;
+
+        if (targetKey === ownerKey || targetKey === actorKey) {
+            return res.status(400).json({
+                ok: false,
+                success: false,
+                message: "Không thể thay đổi role của chủ nhóm hoặc chính bạn."
+            });
+        }
+
+        const actorRole = actorKey === ownerKey
+            ? "owner"
+            : await getGroupMemberRole(groupId, actorKey);
+
+        if (actorRole !== "owner" && actorRole !== "admin") {
+            return res.status(403).json({
+                ok: false,
+                success: false,
+                message: "Bạn không có quyền cấp role trong nhóm này."
+            });
+        }
+
+        const targetRole = await getGroupMemberRole(groupId, targetKey);
+        if (!targetRole) {
+            return res.status(404).json({
+                ok: false,
+                success: false,
+                message: "Người dùng không phải thành viên nhóm."
+            });
+        }
+
+        if (actorRole === "admin" && (targetRole === "admin" || newRole === "admin")) {
+            return res.status(403).json({
+                ok: false,
+                success: false,
+                message: "Chỉ chủ nhóm mới được cấp hoặc gỡ quyền Quản trị viên."
+            });
+        }
+
+        const updated = await pool.query(`
+            UPDATE group_members
+            SET role = $1
+            WHERE group_id = $2 AND user_key = $3
+            RETURNING username, role
+        `, [newRole, groupId, targetKey]);
+
+        const payload = {
+            groupId,
+            username: updated.rows[0].username,
+            role: updated.rows[0].role
+        };
+
+        io.emit("group_member_role_updated", payload);
+
+        return res.json({
+            ok: true,
+            success: true,
+            ...payload
+        });
+
+    } catch (error) {
+        console.error("[GROUP MEMBER ROLE]", error);
+
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            message: "Không thể cập nhật role thành viên."
+        });
+    }
+});
+
+/* GROUP CHAT HISTORY */
+
+app.get("/api/groups/:id/messages", requireAuth, async (req, res) => {
+    try {
+        const groupId = String(req.params.id || "").slice(0, 150);
+
+        const groupRes = await pool.query(
+            `SELECT id, privacy FROM social_groups WHERE id = $1 LIMIT 1`,
+            [groupId]
+        );
+
+        if (!groupRes.rows.length) {
+            return res.status(404).json({
+                ok: false,
+                message: "Không tìm thấy nhóm."
+            });
+        }
+
+        const member = await isGroupMember(groupId, req.user.usernameKey);
+        if (groupRes.rows[0].privacy === "private" && !member) {
+            return res.status(403).json({
+                ok: false,
+                message: "Bạn chưa tham gia nhóm riêng tư này."
+            });
+        }
+
+        const messages = await getGroupMessages(groupId, 150);
+
+        return res.json({
+            ok: true,
+            success: true,
+            messages
+        });
+
+    } catch (error) {
+        console.error("[GROUP MESSAGES]", error);
+
+        return res.status(500).json({
+            ok: false,
+            message: "Không thể tải tin nhắn nhóm."
+        });
+    }
+});
+
+/* JOIN GROUP */
 
 app.post("/api/groups/:id/join", requireAuth, async (req, res) => {
     try {
@@ -3550,11 +3864,13 @@ app.post("/api/groups/:id/join", requireAuth, async (req, res) => {
         ]);
 
         const memberCount = await getGroupMemberCount(groupId);
+        const avatarsMap = await getGroupMemberAvatarsMap([groupId]);
 
         const data = {
             groupId,
             username: req.user.username,
-            memberCount
+            memberCount,
+            memberAvatars: avatarsMap.get(groupId) || []
         };
 
         io.emit("group_member_joined", data);
@@ -3575,6 +3891,8 @@ app.post("/api/groups/:id/join", requireAuth, async (req, res) => {
         });
     }
 });
+
+/* LEAVE GROUP */
 
 app.post("/api/groups/:id/leave", requireAuth, async (req, res) => {
     try {
@@ -3614,11 +3932,13 @@ app.post("/api/groups/:id/leave", requireAuth, async (req, res) => {
         }
 
         const memberCount = await getGroupMemberCount(groupId);
+        const avatarsMap = await getGroupMemberAvatarsMap([groupId]);
 
         io.emit("group_member_left", {
             groupId,
             username: req.user.username,
-            memberCount
+            memberCount,
+            memberAvatars: avatarsMap.get(groupId) || []
         });
 
         return res.json({
@@ -3637,6 +3957,8 @@ app.post("/api/groups/:id/leave", requireAuth, async (req, res) => {
         });
     }
 });
+
+/* DELETE GROUP - OWNER ONLY */
 
 app.delete("/api/groups/:id", requireAuth, async (req, res) => {
     const client = await pool.connect();
@@ -3670,6 +3992,11 @@ app.delete("/api/groups/:id", requireAuth, async (req, res) => {
                 message: "Chỉ chủ nhóm mới được xóa nhóm."
             });
         }
+
+        await client.query(`
+            DELETE FROM group_messages
+            WHERE group_id = $1
+        `, [groupId]);
 
         await client.query(`
             DELETE FROM group_members
@@ -3709,7 +4036,7 @@ app.delete("/api/groups/:id", requireAuth, async (req, res) => {
 });
 
 /* =========================================================
-   SOCKET AUTH & EVENTS
+   SOCKET AUTH
 ========================================================= */
 
 function getCookieToken(socket) {
@@ -3734,11 +4061,17 @@ async function authenticateSocket(socket) {
     return getUser(payload.username);
 }
 
+/* =========================================================
+   SOCKET.IO
+========================================================= */
+
 io.on("connection", socket => {
 
     console.log("[SOCKET] Connected:", socket.id);
 
     let socketUsername = "";
+
+    /* USER ONLINE */
 
     socket.on("user_online", async () => {
         try {
@@ -3774,6 +4107,8 @@ io.on("connection", socket => {
         }
     });
 
+    /* HISTORY */
+
     socket.on("get_messages", async data => {
         try {
             if (!socketUsername) {
@@ -3808,6 +4143,8 @@ io.on("connection", socket => {
         }
     });
 
+    /* PRIVATE MESSAGE */
+
     socket.on("private_message", async data => {
         try {
             if (!socketUsername) {
@@ -3841,21 +4178,33 @@ io.on("connection", socket => {
                 ? data.image
                 : "";
 
-            if (image.length > 10 * 1024 * 1024) {
+            if (image.length > 14 * 1024 * 1024) {
                 socket.emit("message_error", {
                     error: "Ảnh quá lớn."
                 });
                 return;
             }
 
-            if (image && !validImage(image, 10 * 1024 * 1024)) {
+            if (image && !validImage(image, 14 * 1024 * 1024)) {
                 socket.emit("message_error", {
                     error: "Định dạng ảnh không hợp lệ."
                 });
                 return;
             }
 
-            if (!text && !image) return;
+            const sharedPost = data?.sharedPost && typeof data.sharedPost === "object"
+                ? {
+                    id: String(data.sharedPost.id || "").slice(0, 150),
+                    username: cleanUsername(data.sharedPost.username),
+                    content: String(data.sharedPost.content || "").slice(0, 500),
+                    image: validImage(data.sharedPost.image, 14 * 1024 * 1024)
+                        ? data.sharedPost.image
+                        : "",
+                    video: ""
+                }
+                : null;
+
+            if (!text && !image && !sharedPost) return;
 
             const sender = await getUser(from);
 
@@ -3878,7 +4227,9 @@ io.on("connection", socket => {
                         username: cleanUsername(data.reply.username),
                         text: String(data.reply.text || "").slice(0, 1000)
                     }
-                    : null
+                    : null,
+
+                sharedPost
             };
 
             await storeMessage(from, receiver.username, message);
@@ -3905,6 +4256,129 @@ io.on("connection", socket => {
         }
     });
 
+    /* GROUP CHAT ROOMS & MESSAGES */
+
+    socket.on("join_group_chat", async data => {
+        try {
+            if (!socketUsername) return;
+            const groupId = String(data?.groupId || "").slice(0, 150);
+            if (!groupId) return;
+
+            const groupRes = await pool.query(
+                `SELECT id, privacy FROM social_groups WHERE id = $1 LIMIT 1`,
+                [groupId]
+            );
+            if (!groupRes.rows.length) return;
+
+            const member = await isGroupMember(groupId, normalizeUsername(socketUsername));
+            if (groupRes.rows[0].privacy === "private" && !member) return;
+
+            socket.join(`group:${groupId}`);
+
+            const messages = await getGroupMessages(groupId, 150);
+            socket.emit("group_chat_joined", {
+                groupId,
+                messages
+            });
+        } catch (error) {
+            console.error("[JOIN GROUP CHAT]", error);
+        }
+    });
+
+    socket.on("leave_group_chat", data => {
+        const groupId = String(data?.groupId || "").slice(0, 150);
+        if (!groupId) return;
+        socket.leave(`group:${groupId}`);
+    });
+
+    socket.on("group_message", async data => {
+        try {
+            if (!socketUsername) return;
+            const groupId = String(data?.groupId || "").slice(0, 150);
+            if (!groupId) return;
+
+            const senderKey = normalizeUsername(socketUsername);
+            const member = await isGroupMember(groupId, senderKey);
+            if (!member) {
+                socket.emit("message_error", {
+                    error: "Bạn phải tham gia nhóm để nhắn tin."
+                });
+                return;
+            }
+
+            const text = typeof data?.text === "string"
+                ? data.text.trim().slice(0, 2000)
+                : "";
+            const image = typeof data?.image === "string"
+                ? data.image
+                : "";
+
+            if (image && !validImage(image, 14 * 1024 * 1024)) {
+                socket.emit("message_error", {
+                    error: "Ảnh nhóm không hợp lệ hoặc quá lớn."
+                });
+                return;
+            }
+
+            if (!text && !image) return;
+
+            const sender = await getUser(socketUsername);
+            if (!sender) return;
+
+            const msg = {
+                id: typeof data?.id === "string" ? data.id.slice(0, 100) : createID(),
+                groupId,
+                username: sender.username,
+                avatar: sender.avatar || "",
+                text,
+                image,
+                time: Number.isFinite(Number(data?.time)) ? Number(data.time) : now()
+            };
+
+            await pool.query(`
+                INSERT INTO group_messages (
+                    id,
+                    group_id,
+                    sender_key,
+                    sender_username,
+                    sender_avatar,
+                    text,
+                    image,
+                    message_time
+                )
+                VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+                ON CONFLICT (id) DO NOTHING
+            `, [
+                msg.id,
+                groupId,
+                sender.usernameKey,
+                sender.username,
+                sender.avatar || "",
+                msg.text,
+                msg.image,
+                msg.time
+            ]);
+
+            io.to(`group:${groupId}`).emit("group_message", msg);
+        } catch (error) {
+            console.error("[GROUP MESSAGE]", error);
+        }
+    });
+
+    socket.on("group_typing", data => {
+        if (!socketUsername) return;
+        const groupId = String(data?.groupId || "").slice(0, 150);
+        if (!groupId) return;
+
+        socket.to(`group:${groupId}`).emit("group_typing", {
+            groupId,
+            username: socketUsername,
+            stopped: data?.stopped === true
+        });
+    });
+
+    /* TYPING */
+
     socket.on("typing", data => {
         if (!socketUsername) return;
 
@@ -3917,6 +4391,8 @@ io.on("connection", socket => {
             stopped: data?.stopped === true
         });
     });
+
+    /* FRIEND REQUEST */
 
     socket.on("friend_request", async data => {
         try {
@@ -4056,6 +4532,8 @@ io.on("connection", socket => {
         }
     });
 
+    /* ACCEPT FRIEND */
+
     socket.on("accept_friend_request", async data => {
         try {
             if (!socketUsername) return;
@@ -4109,6 +4587,8 @@ io.on("connection", socket => {
         }
     });
 
+    /* REJECT FRIEND */
+
     socket.on("reject_friend_request", async data => {
         try {
             if (!socketUsername) return;
@@ -4142,6 +4622,8 @@ io.on("connection", socket => {
             console.error("[REJECT FRIEND]", error);
         }
     });
+
+    /* UPDATE AVATAR */
 
     socket.on("update_avatar", async data => {
         try {
@@ -4177,6 +4659,8 @@ io.on("connection", socket => {
         }
     });
 
+    /* UPDATE PROFILE THROUGH SOCKET */
+
     socket.on("update_profile", async data => {
         try {
             if (!socketUsername) return;
@@ -4190,7 +4674,7 @@ io.on("connection", socket => {
                 : undefined;
 
             if (avatar && !validImage(avatar)) return;
-            if (cover && !validImage(cover, 10 * 1024 * 1024)) return;
+            if (cover && !validImage(cover, 14 * 1024 * 1024)) return;
 
             const result = await pool.query(`
                 UPDATE users
@@ -4229,6 +4713,8 @@ io.on("connection", socket => {
         }
     });
 
+    /* LOGOUT */
+
     socket.on("logout", () => {
         if (!socketUsername) return;
 
@@ -4241,6 +4727,8 @@ io.on("connection", socket => {
         socketUsername = "";
     });
 
+    /* DISCONNECT */
+
     socket.on("disconnect", reason => {
         console.log("[SOCKET] Disconnected:", socket.id, reason);
 
@@ -4251,7 +4739,7 @@ io.on("connection", socket => {
 });
 
 /* =========================================================
-   ROOT / 404 / ERROR
+   ROOT
 ========================================================= */
 
 app.get("/", (req, res) => {
@@ -4260,6 +4748,10 @@ app.get("/", (req, res) => {
     );
 });
 
+/* =========================================================
+   API 404
+========================================================= */
+
 app.use("/api", (req, res) => {
     return res.status(404).json({
         ok: false,
@@ -4267,6 +4759,10 @@ app.use("/api", (req, res) => {
         message: "API endpoint không tồn tại."
     });
 });
+
+/* =========================================================
+   ERROR
+========================================================= */
 
 app.use((err, req, res, next) => {
     console.error("[EXPRESS ERROR]", err);
@@ -4283,7 +4779,7 @@ app.use((err, req, res, next) => {
 });
 
 /* =========================================================
-   START SERVER & SHUTDOWN
+   START SERVER
 ========================================================= */
 
 async function startServer() {
@@ -4296,10 +4792,13 @@ async function startServer() {
             console.log("       M4 CHAT SERVER ONLINE");
             console.log("======================================");
             console.log("PORT:", PORT);
-            console.log("DATABASE: PostgreSQL");
-            console.log("SOCIAL POSTS, VIDEO, REPOST, REACTIONS, COMMENTS: ENABLED");
-            console.log("STORIES & STORY LIKES: ENABLED");
-            console.log("SOCIAL GROUPS, EDIT PROFILE & ROLES: ENABLED");
+            console.log("DATABASE: PostgreSQL (Persistent)");
+            console.log("SOCIAL POSTS & VIDEO: ENABLED");
+            console.log("6 POST REACTIONS: ENABLED");
+            console.log("NESTED COMMENTS: ENABLED");
+            console.log("TIKTOK REPOSTS: ENABLED");
+            console.log("24H STORIES & VIDEO: ENABLED");
+            console.log("SOCIAL GROUPS, ROLES & GROUP CHAT: ENABLED");
             console.log("======================================");
             console.log("");
         });
@@ -4315,6 +4814,10 @@ async function startServer() {
         process.exit(1);
     }
 }
+
+/* =========================================================
+   SHUTDOWN
+========================================================= */
 
 async function shutdown(signal) {
     console.log(`[SERVER] ${signal} received.`);
