@@ -4,11 +4,15 @@
    M4 CHAT + M4 SOCIAL - APP.JS
    - Giữ nguyên chức năng M4 Chat gốc
    - Đăng bài viết ảnh + video, xem trước media, bảng tin, xóa bài viết
-   - Trang cá nhân, chỉnh sửa hồ sơ (bio/avatar/cover), đếm bạn bè
-   - Tìm kiếm người dùng, danh sách bạn bè, lời mời kết bạn
-   - Tạo nhóm, dải avatar thành viên, nhóm chat chung real-time,
-     tham gia / rời nhóm / xóa nhóm
-   - Story 24h (đăng ảnh/video/chữ, xem story, xóa story, tự cập nhật real-time)
+   - Đa cảm xúc bài viết (Thích, Yêu thích, Haha, Wow, Buồn, Phẫn nộ) real-time
+   - Bình luận & trả lời bình luận lồng nhau real-time
+   - Chia sẻ bài viết đến bạn bè (qua tin nhắn), lên Story 24h, hoặc Đăng lại kiểu TikTok
+   - Trang cá nhân có 3 tab: Bài viết / Đã đăng lại / Video đã thích
+   - Bấm vào Avatar / Tên ở mọi nơi để kiểm tra hồ sơ, kết bạn / hủy kết bạn / nhắn tin
+   - Tạo nhóm, chỉnh sửa hồ sơ nhóm (tên, mô tả, quyền riêng tư, avatar, ảnh bìa),
+     cấp role cho thành viên (Quản trị viên, Kiểm duyệt viên, Thành viên),
+     dải avatar thành viên & phòng chat chung nhóm real-time
+   - Story 24h (đăng ảnh/video/chữ, xem story, thích story, xóa story)
 ========================================================= */
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -125,6 +129,26 @@ document.addEventListener("DOMContentLoaded", () => {
     const storyMediaInput = $("storyMedia") || $("socialStoryMedia");
 
     /* =====================================================
+       CONSTANTS
+    ===================================================== */
+
+    const REACTION_META = {
+        like: { emoji: "👍", label: "Thích", color: "#5865f2" },
+        heart: { emoji: "❤️", label: "Yêu thích", color: "#ef4444" },
+        haha: { emoji: "😆", label: "Haha", color: "#f59e0b" },
+        wow: { emoji: "😮", label: "Wow", color: "#eab308" },
+        sad: { emoji: "😢", label: "Buồn", color: "#60a5fa" },
+        angry: { emoji: "😡", label: "Phẫn nộ", color: "#f97316" }
+    };
+
+    const GROUP_ROLE_LABELS = {
+        owner: "Chủ nhóm",
+        admin: "Quản trị viên",
+        moderator: "Kiểm duyệt viên",
+        member: "Thành viên"
+    };
+
+    /* =====================================================
        STATE
     ===================================================== */
 
@@ -151,6 +175,17 @@ document.addEventListener("DOMContentLoaded", () => {
     let socialPosts = [];
     let socialFeedLoading = false;
 
+    /* PROFILE TABS STATE */
+
+    let activeProfileTab = "posts"; // "posts" | "reposts" | "liked_videos"
+    let profileReposts = [];
+    let profileLikedVideos = [];
+
+    /* COMMENT REPLY & OPEN STATE */
+
+    const openCommentsPostIds = new Set();
+    const replyingCommentMap = new Map(); // postId -> { id, username }
+
     /* STORIES STATE */
 
     let socialStories = [];
@@ -169,7 +204,53 @@ document.addEventListener("DOMContentLoaded", () => {
     let groupTypingTimer = null;
     let groupsLoading = false;
     let createGroupModalEl = null;
+    let editGroupModalEl = null;
     let editProfileModalEl = null;
+
+    /* USER PROFILE & SHARE MODALS */
+
+    let userProfileModalEl = null;
+    let inspectedProfileUsername = "";
+    let sharePostModalEl = null;
+
+    /* =====================================================
+       TOAST NOTIFICATION (NO BLOCKING ALERT)
+    ===================================================== */
+
+    function showToast(message, type = "info") {
+        if (!message) return;
+
+        let container = document.getElementById("m4ToastContainer");
+        if (!container) {
+            container = document.createElement("div");
+            container.id = "m4ToastContainer";
+            container.style.cssText =
+                "position:fixed;bottom:20px;right:20px;z-index:20000;display:flex;flex-direction:column;gap:8px;max-width:340px;pointer-events:none;";
+            document.body.appendChild(container);
+        }
+
+        const toast = document.createElement("div");
+        const bg =
+            type === "error" ? "#ef4444" :
+            type === "success" ? "#10b981" :
+            "#1e1f22";
+
+        toast.style.cssText =
+            `padding:10px 14px;border-radius:10px;background:${bg};color:#fff;font-size:13px;font-weight:500;box-shadow:0 8px 24px rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.14);pointer-events:auto;transition:opacity .25s ease,transform .25s ease;opacity:0;transform:translateY(8px);`;
+        toast.textContent = message;
+
+        container.appendChild(toast);
+        requestAnimationFrame(() => {
+            toast.style.opacity = "1";
+            toast.style.transform = "translateY(0)";
+        });
+
+        setTimeout(() => {
+            toast.style.opacity = "0";
+            toast.style.transform = "translateY(8px)";
+            setTimeout(() => toast.remove(), 260);
+        }, 3200);
+    }
 
     /* =====================================================
        HELPERS
@@ -229,22 +310,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function formatRemainingHours(expiresAt) {
-        const diff = Math.max(0, Number(expiresAt || 0) - Date.now());
+        const target = Number(expiresAt || 0);
+        if (!target) return "24h";
+        const diff = Math.max(0, target - Date.now());
         const hours = Math.floor(diff / (60 * 60 * 1000));
         const mins = Math.floor((diff % (60 * 60 * 1000)) / (60 * 1000));
         if (hours > 0) return `Còn ${hours}h ${mins}m`;
         return `Còn ${Math.max(1, mins)}m`;
-    }
-
-    function isVideoSource(value) {
-        if (!value) return false;
-        const v = String(value).trim();
-        return (
-            /^data:video\/(mp4|webm|ogg|quicktime);base64,/i.test(v) ||
-            /^https?:\/\/\S+\.(mp4|webm|ogg|mov)(\?\S*)?$/i.test(v) ||
-            /^https?:\/\/\S+/i.test(v) ||
-            v.startsWith("blob:")
-        );
     }
 
     function readImageDataURL(file, maxBytes, onSuccess, onError) {
@@ -361,6 +433,277 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!user) return "";
         return user.avatar || getInitial(user.username);
     }
+
+    /* =====================================================
+       CLICK AVATAR / USERNAME -> INSPECT PROFILE MODAL
+    ===================================================== */
+
+    function ensureUserProfileModal() {
+        if (userProfileModalEl) return userProfileModalEl;
+
+        const modal = document.createElement("div");
+        modal.id = "m4UserProfileModal";
+        modal.style.cssText =
+            "position:fixed;inset:0;z-index:10050;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.72);padding:16px;";
+
+        modal.innerHTML = `
+            <div style="width:100%;max-width:560px;max-height:88vh;overflow-y:auto;background:var(--panel, #1e1f22);color:var(--text, #fff);border-radius:14px;box-shadow:0 18px 44px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.12);">
+                <div data-up-cover style="height:130px;background:linear-gradient(135deg,#5865f2,#313338);position:relative;">
+                    <button type="button" data-close-up-modal style="position:absolute;top:10px;right:12px;width:32px;height:32px;border-radius:50%;border:none;background:rgba(0,0,0,.55);color:#fff;font-size:20px;cursor:pointer;line-height:1;">×</button>
+                </div>
+                <div style="padding:0 18px 18px;margin-top:-36px;position:relative;">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;">
+                        <div data-up-avatar style="width:74px;height:74px;border-radius:50%;overflow:hidden;border:4px solid var(--panel, #1e1f22);background:#313338;display:flex;align-items:center;justify-content:center;font-size:26px;font-weight:700;"></div>
+                        <div data-up-actions style="display:flex;gap:8px;flex-wrap:wrap;padding-top:42px;"></div>
+                    </div>
+                    <div style="margin-top:10px;">
+                        <div style="display:flex;align-items:center;gap:8px;">
+                            <h3 data-up-username style="margin:0;font-size:19px;"></h3>
+                            <span data-up-status style="font-size:12px;padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.1);"></span>
+                        </div>
+                        <p data-up-bio style="margin:6px 0 10px;font-size:13px;opacity:.85;white-space:pre-wrap;"></p>
+                        <div data-up-stats style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;opacity:.85;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.1);"></div>
+                    </div>
+                    <div data-up-tabs style="display:flex;gap:8px;margin:12px 0;"></div>
+                    <div data-up-posts style="display:flex;flex-direction:column;gap:10px;"></div>
+                </div>
+            </div>
+        `;
+
+        modal.addEventListener("click", e => {
+            if (e.target === modal || e.target.closest("[data-close-up-modal]")) {
+                modal.style.display = "none";
+                inspectedProfileUsername = "";
+            }
+        });
+
+        document.body.appendChild(modal);
+        userProfileModalEl = modal;
+        return modal;
+    }
+
+    async function openUserProfileModal(username) {
+        const clean = String(username || "").trim();
+        if (!clean || !currentUser) return;
+
+        inspectedProfileUsername = clean;
+        const modal = ensureUserProfileModal();
+
+        const coverEl = modal.querySelector("[data-up-cover]");
+        const avatarEl = modal.querySelector("[data-up-avatar]");
+        const usernameEl = modal.querySelector("[data-up-username]");
+        const statusEl = modal.querySelector("[data-up-status]");
+        const bioEl = modal.querySelector("[data-up-bio]");
+        const statsEl = modal.querySelector("[data-up-stats]");
+        const actionsEl = modal.querySelector("[data-up-actions]");
+        const tabsEl = modal.querySelector("[data-up-tabs]");
+        const postsEl = modal.querySelector("[data-up-posts]");
+
+        if (usernameEl) usernameEl.textContent = clean;
+        if (bioEl) bioEl.textContent = "Đang tải hồ sơ...";
+        if (actionsEl) actionsEl.innerHTML = "";
+        if (tabsEl) tabsEl.innerHTML = "";
+        if (postsEl) postsEl.innerHTML = "";
+        if (avatarEl) avatarEl.innerHTML = renderAvatar("", clean);
+        if (coverEl) coverEl.style.backgroundImage = "";
+
+        modal.style.display = "flex";
+
+        try {
+            const res = await requestJSON(`/api/profile/${encodeURIComponent(clean)}`);
+            const p = res?.profile;
+            if (!p) throw new Error("Không tìm thấy hồ sơ.");
+
+            if (coverEl) {
+                if (p.cover && isImageAvatar(p.cover)) {
+                    coverEl.style.backgroundImage = `url("${p.cover.replace(/"/g, "")}")`;
+                    coverEl.style.backgroundSize = "cover";
+                    coverEl.style.backgroundPosition = "center";
+                } else {
+                    coverEl.style.backgroundImage = "";
+                }
+            }
+
+            if (avatarEl) avatarEl.innerHTML = renderAvatar(p.avatar, p.username);
+            if (usernameEl) usernameEl.textContent = p.username;
+            if (statusEl) {
+                statusEl.textContent = p.online ? "● Đang hoạt động" : "Offline";
+                statusEl.style.color = p.online ? "#4ade80" : "#9ca3af";
+            }
+            if (bioEl) bioEl.textContent = p.bio || "Chưa có tiểu sử.";
+
+            const postsList = Array.isArray(p.posts) ? p.posts : [];
+            const repostsList = Array.isArray(p.reposts) ? p.reposts : [];
+            const likedVideosList = Array.isArray(p.likedVideos) ? p.likedVideos : [];
+
+            if (statsEl) {
+                statsEl.innerHTML = `
+                    <span><strong>${Number(p.friendCount || 0)}</strong> bạn bè</span>
+                    <span><strong>${Number(p.postCount ?? postsList.length)}</strong> bài viết</span>
+                    <span><strong>${repostsList.length}</strong> đã đăng lại</span>
+                    <span><strong>${likedVideosList.length}</strong> video đã thích</span>
+                `;
+            }
+
+            const isSelf = Boolean(p.mine || isCurrentUser(p.username));
+            const alreadyFriend = Boolean(
+                p.isFriend ||
+                friends.some(f => normalize(f.username) === normalize(p.username))
+            );
+            const incomingReq = friendRequestData.find(
+                r => normalize(r.fromUsername || r.from) === normalize(p.username)
+            );
+
+            if (actionsEl) {
+                if (isSelf) {
+                    actionsEl.innerHTML = `
+                        <button type="button" data-up-edit-self style="padding:7px 13px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:inherit;font-size:13px;font-weight:600;cursor:pointer;">Chỉnh sửa hồ sơ</button>
+                    `;
+                    actionsEl.querySelector("[data-up-edit-self]")?.addEventListener("click", () => {
+                        modal.style.display = "none";
+                        ensureEditProfileModal().openWithCurrent();
+                    });
+                } else {
+                    let friendBtnHtml = "";
+                    if (alreadyFriend) {
+                        friendBtnHtml = `<button type="button" data-up-unfriend style="padding:7px 13px;border-radius:8px;border:none;background:#ef4444;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">✖ Hủy kết bạn</button>`;
+                    } else if (incomingReq || p.hasIncomingRequest) {
+                        friendBtnHtml = `<button type="button" data-up-accept style="padding:7px 13px;border-radius:8px;border:none;background:#10b981;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">✓ Chấp nhận kết bạn</button>`;
+                    } else if (p.hasOutgoingRequest) {
+                        friendBtnHtml = `<button type="button" disabled style="padding:7px 13px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;opacity:.7;font-size:13px;">⏳ Đã gửi lời mời</button>`;
+                    } else {
+                        friendBtnHtml = `<button type="button" data-up-addfriend style="padding:7px 13px;border-radius:8px;border:none;background:#5865f2;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">➕ Kết bạn</button>`;
+                    }
+
+                    actionsEl.innerHTML = `
+                        ${friendBtnHtml}
+                        <button type="button" data-up-chat style="padding:7px 13px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:inherit;font-size:13px;font-weight:600;cursor:pointer;">💬 Nhắn tin</button>
+                    `;
+
+                    actionsEl.querySelector("[data-up-chat]")?.addEventListener("click", () => {
+                        modal.style.display = "none";
+                        window.M4SocialUI?.openChat?.();
+                        openChat({
+                            username: p.username,
+                            avatar: p.avatar,
+                            online: p.online
+                        });
+                    });
+
+                    actionsEl.querySelector("[data-up-addfriend]")?.addEventListener("click", e => {
+                        const btn = e.currentTarget;
+                        if (!socket?.connected) {
+                            showToast("Chưa kết nối máy chủ.", "error");
+                            return;
+                        }
+                        btn.disabled = true;
+                        btn.textContent = "⏳ Đã gửi lời mời";
+                        socket.emit("friend_request", {
+                            username: p.username,
+                            to: p.username
+                        });
+                        showToast(`Đã gửi lời mời kết bạn tới ${p.username}`, "success");
+                    });
+
+                    actionsEl.querySelector("[data-up-accept]")?.addEventListener("click", async () => {
+                        if (!socket?.connected) {
+                            showToast("Chưa kết nối máy chủ.", "error");
+                            return;
+                        }
+                        if (incomingReq?.id) {
+                            socket.emit("accept_friend_request", { id: incomingReq.id });
+                            showToast(`Đã trở thành bạn bè với ${p.username}`, "success");
+                            setTimeout(() => {
+                                loadFriends();
+                                loadFriendRequests();
+                                openUserProfileModal(p.username);
+                            }, 300);
+                        }
+                    });
+
+                    actionsEl.querySelector("[data-up-unfriend]")?.addEventListener("click", async e => {
+                        if (!window.confirm(`Hủy kết bạn với ${p.username}?`)) return;
+                        const btn = e.currentTarget;
+                        btn.disabled = true;
+                        btn.textContent = "Đang xóa...";
+                        try {
+                            const delRes = await requestJSON(
+                                `/api/friends/${encodeURIComponent(p.username)}`,
+                                { method: "DELETE" }
+                            );
+                            if (typeof delRes?.friendCount === "number" && currentUser) {
+                                currentUser.friendCount = delRes.friendCount;
+                            }
+                            await loadFriends();
+                            showToast(`Đã hủy kết bạn với ${p.username}.`, "info");
+                            openUserProfileModal(p.username);
+                        } catch (err) {
+                            btn.disabled = false;
+                            btn.textContent = "✖ Hủy kết bạn";
+                            showToast(err.message || "Không thể hủy kết bạn.", "error");
+                        }
+                    });
+                }
+            }
+
+            let modalTab = "posts";
+            const renderModalTab = () => {
+                if (!tabsEl || !postsEl) return;
+                const tabItems = [
+                    { key: "posts", label: `Bài viết (${postsList.length})` },
+                    { key: "reposts", label: `Đã đăng lại (${repostsList.length})` },
+                    { key: "liked_videos", label: `Video đã thích (${likedVideosList.length})` }
+                ];
+
+                tabsEl.innerHTML = tabItems.map(t => `
+                    <button
+                        type="button"
+                        data-up-tab="${t.key}"
+                        style="padding:6px 11px;border-radius:8px;border:1px solid ${modalTab === t.key ? "#5865f2" : "rgba(255,255,255,.15)"};background:${modalTab === t.key ? "rgba(88,101,242,.25)" : "transparent"};color:inherit;font-size:12px;font-weight:600;cursor:pointer;"
+                    >${t.label}</button>
+                `).join("");
+
+                tabsEl.querySelectorAll("[data-up-tab]").forEach(btn => {
+                    btn.addEventListener("click", () => {
+                        modalTab = btn.dataset.upTab;
+                        renderModalTab();
+                    });
+                });
+
+                postsEl.innerHTML = "";
+                const items =
+                    modalTab === "reposts" ? repostsList :
+                    modalTab === "liked_videos" ? likedVideosList :
+                    postsList;
+
+                if (!items.length) {
+                    postsEl.innerHTML = `<div style="font-size:13px;opacity:.7;text-align:center;padding:16px 0;">Chưa có nội dung trong mục này.</div>`;
+                    return;
+                }
+
+                items.forEach(item => {
+                    renderSocialPost(item, postsEl, {
+                        repostedBadge: modalTab === "reposts" ? `🔁 ${p.username} đã đăng lại` : ""
+                    });
+                });
+            };
+
+            renderModalTab();
+
+        } catch (error) {
+            if (bioEl) bioEl.textContent = error.message || "Không thể tải hồ sơ.";
+        }
+    }
+
+    document.addEventListener("click", event => {
+        const trigger = event.target.closest("[data-profile-username]");
+        if (!trigger) return;
+        const uname = trigger.dataset.profileUsername;
+        if (!uname) return;
+        event.preventDefault();
+        event.stopPropagation();
+        openUserProfileModal(uname);
+    });
 
     /* =====================================================
        M4 SOCIAL ACCOUNT BRIDGE & PROFILE
@@ -509,6 +852,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     cover: res.profile.cover || "",
                     friendCount: Number(res.profile.friendCount ?? currentUser.friendCount ?? 0)
                 };
+                profileReposts = Array.isArray(res.profile.reposts) ? res.profile.reposts : [];
+                profileLikedVideos = Array.isArray(res.profile.likedVideos) ? res.profile.likedVideos : [];
                 updateCurrentUserUI();
             }
         } catch (error) {
@@ -617,6 +962,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     updateCurrentUserUI();
                 }
                 closeModal();
+                showToast("Đã lưu hồ sơ.", "success");
             } catch (error) {
                 setMessage(msgEl, error.message || "Không thể lưu hồ sơ.");
             } finally {
@@ -716,7 +1062,7 @@ document.addEventListener("DOMContentLoaded", () => {
             setMessage(postFeedback, "Đang đọc video...");
             readVideoDataURL(
                 file,
-                25 * 1024 * 1024,
+                30 * 1024 * 1024,
                 result => {
                     selectedPostVideo = result;
                     showSocialPreview({ video: result });
@@ -733,7 +1079,7 @@ document.addEventListener("DOMContentLoaded", () => {
         setMessage(postFeedback, "Đang đọc ảnh...");
         readImageDataURL(
             file,
-            7 * 1024 * 1024,
+            10 * 1024 * 1024,
             result => {
                 selectedPostImage = result;
                 showSocialPreview({ image: result });
@@ -754,10 +1100,464 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     /* =====================================================
-       M4 SOCIAL - RENDER POSTS (WITH VIDEO)
+       M4 SOCIAL - SHARE POST MODAL (FRIENDS / TIKTOK REPOST / STORY / COPY)
     ===================================================== */
 
-    function renderSocialPost(post, target = socialFeedList) {
+    function ensureSharePostModal() {
+        if (sharePostModalEl) return sharePostModalEl;
+
+        const modal = document.createElement("div");
+        modal.id = "m4SharePostModal";
+        modal.style.cssText =
+            "position:fixed;inset:0;z-index:10060;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.72);padding:16px;";
+
+        modal.innerHTML = `
+            <div style="width:100%;max-width:440px;max-height:85vh;overflow-y:auto;background:var(--panel, #1e1f22);color:var(--text, #fff);padding:18px;border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.12);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                    <h3 style="margin:0;font-size:17px;">Chia sẻ bài viết</h3>
+                    <button type="button" data-close-share-modal style="background:none;border:none;color:inherit;font-size:22px;cursor:pointer;line-height:1;">×</button>
+                </div>
+                <div data-share-preview style="padding:10px;border-radius:10px;background:rgba(255,255,255,.05);font-size:13px;margin-bottom:12px;"></div>
+
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px;">
+                    <button type="button" data-share-repost style="padding:10px 12px;border-radius:10px;border:1px solid rgba(250,204,21,.45);background:rgba(250,204,21,.16);color:#facc15;font-weight:700;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
+                        🔁 Đăng lại
+                    </button>
+                    <button type="button" data-share-story style="padding:10px 12px;border-radius:10px;border:1px solid rgba(88,101,242,.45);background:rgba(88,101,242,.2);color:#fff;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
+                        📖 Lên Story 24h
+                    </button>
+                </div>
+
+                <div style="margin-bottom:12px;">
+                    <div style="font-size:13px;font-weight:600;margin-bottom:6px;">Gửi trực tiếp cho bạn bè</div>
+                    <input type="text" data-share-friend-search placeholder="Tìm tên bạn bè..." style="width:100%;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit;box-sizing:border-box;margin-bottom:8px;font-size:13px;">
+                    <div data-share-friends-list style="max-height:200px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;"></div>
+                </div>
+
+                <button type="button" data-share-copy style="width:100%;padding:9px 12px;border-radius:9px;border:1px solid rgba(255,255,255,.18);background:transparent;color:inherit;font-size:13px;cursor:pointer;">📋 Sao chép nội dung bài viết</button>
+            </div>
+        `;
+
+        modal.addEventListener("click", e => {
+            if (e.target === modal || e.target.closest("[data-close-share-modal]")) {
+                modal.style.display = "none";
+            }
+        });
+
+        document.body.appendChild(modal);
+        sharePostModalEl = modal;
+        return modal;
+    }
+
+    async function toggleRepostPost(post) {
+        if (!currentUser || !post?.id) return;
+
+        try {
+            const res = await requestJSON(
+                `/api/posts/${encodeURIComponent(post.id)}/repost`,
+                { method: "POST" }
+            );
+
+            const reposted = Boolean(res?.reposted);
+            const repostsCount = Number(res?.repostsCount ?? post.repostsCount ?? 0);
+
+            const patch = item => String(item.id) === String(post.id)
+                ? { ...item, reposted, repostsCount }
+                : item;
+
+            socialPosts = socialPosts.map(patch);
+            profileReposts = profileReposts.map(patch);
+            profileLikedVideos = profileLikedVideos.map(patch);
+
+            if (reposted) {
+                if (!profileReposts.some(item => String(item.id) === String(post.id))) {
+                    profileReposts.unshift({
+                        ...post,
+                        reposted: true,
+                        repostsCount,
+                        repostedBy: currentUser.username,
+                        repostedAt: Date.now()
+                    });
+                }
+                showToast("Đã đăng lại lên trang cá nhân của bạn!", "success");
+            } else {
+                profileReposts = profileReposts.filter(
+                    item => String(item.id) !== String(post.id)
+                );
+                showToast("Đã gỡ bài đăng lại.", "info");
+            }
+
+            renderSocialFeed();
+            renderOwnProfilePosts();
+            return { reposted, repostsCount };
+        } catch (error) {
+            showToast(error.message || "Không thể đăng lại bài viết.", "error");
+            return null;
+        }
+    }
+
+    function openSharePostModal(post) {
+        if (!currentUser || !post) return;
+        const modal = ensureSharePostModal();
+
+        const previewEl = modal.querySelector("[data-share-preview]");
+        const repostBtn = modal.querySelector("[data-share-repost]");
+        const storyBtn = modal.querySelector("[data-share-story]");
+        const copyBtn = modal.querySelector("[data-share-copy]");
+        const searchInput = modal.querySelector("[data-share-friend-search]");
+        const listEl = modal.querySelector("[data-share-friends-list]");
+
+        if (previewEl) {
+            const snippet = post.content
+                ? escapeHTML(post.content.slice(0, 140)) + (post.content.length > 140 ? "..." : "")
+                : (post.video ? "[Video]" : "[Hình ảnh]");
+            previewEl.innerHTML = `
+                <div style="font-weight:700;margin-bottom:3px;">@${escapeHTML(post.username)}</div>
+                <div style="opacity:.85;">${snippet}</div>
+            `;
+        }
+
+        const updateRepostBtnLabel = isReposted => {
+            if (!repostBtn) return;
+            repostBtn.innerHTML = isReposted ? "🔁 Đã đăng lại (Hủy)" : "🔁 Đăng lại";
+            repostBtn.style.background = isReposted
+                ? "rgba(250,204,21,.32)"
+                : "rgba(250,204,21,.16)";
+        };
+
+        updateRepostBtnLabel(Boolean(post.reposted));
+
+        if (repostBtn) {
+            repostBtn.onclick = async () => {
+                repostBtn.disabled = true;
+                const result = await toggleRepostPost(post);
+                repostBtn.disabled = false;
+                if (result) {
+                    post.reposted = result.reposted;
+                    post.repostsCount = result.repostsCount;
+                    updateRepostBtnLabel(result.reposted);
+                }
+            };
+        }
+
+        if (storyBtn) {
+            storyBtn.onclick = async () => {
+                storyBtn.disabled = true;
+                storyBtn.textContent = "Đang chia sẻ...";
+                try {
+                    const res = await requestJSON("/api/stories", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            sharedPostId: post.id,
+                            text: post.content
+                                ? `Chia sẻ từ @${post.username}: ${post.content.slice(0, 200)}`
+                                : `Chia sẻ bài viết của @${post.username}`
+                        })
+                    });
+                    if (res?.story && !socialStories.some(s => String(s.id) === String(res.story.id))) {
+                        socialStories.unshift(res.story);
+                        renderStoriesBar();
+                    }
+                    showToast("Đã chia sẻ bài viết lên Story 24h!", "success");
+                    modal.style.display = "none";
+                } catch (err) {
+                    showToast(err.message || "Không thể chia sẻ lên Story.", "error");
+                } finally {
+                    storyBtn.disabled = false;
+                    storyBtn.innerHTML = "📖 Lên Story 24h";
+                }
+            };
+        }
+
+        if (copyBtn) {
+            copyBtn.onclick = async () => {
+                const textToCopy = `${post.username}: ${post.content || window.location.href}`;
+                try {
+                    await navigator.clipboard.writeText(textToCopy);
+                    showToast("Đã sao chép nội dung bài viết!", "success");
+                } catch {
+                    showToast("Không thể sao chép tự động.", "error");
+                }
+            };
+        }
+
+        const renderShareFriends = () => {
+            if (!listEl) return;
+            const q = normalize(searchInput?.value);
+            const filtered = friends.filter(f => !q || normalize(f.username).includes(q));
+
+            if (!filtered.length) {
+                listEl.innerHTML = `<div style="font-size:12px;opacity:.7;padding:8px 0;">${friends.length ? "Không tìm thấy bạn bè." : "Bạn chưa có bạn bè để gửi."}</div>`;
+                return;
+            }
+
+            listEl.innerHTML = "";
+            filtered.forEach(friend => {
+                const row = document.createElement("div");
+                row.style.cssText =
+                    "display:flex;justify-content:space-between;align-items:center;padding:7px 9px;border-radius:8px;background:rgba(255,255,255,.04);";
+
+                row.innerHTML = `
+                    <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                        <div style="width:30px;height:30px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;">
+                            ${renderAvatar(friend.avatar, friend.username)}
+                        </div>
+                        <span style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(friend.username)}</span>
+                    </div>
+                    <button type="button" style="padding:5px 11px;border-radius:7px;border:none;background:#5865f2;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">Gửi</button>
+                `;
+
+                const sendBtn = row.querySelector("button");
+                sendBtn?.addEventListener("click", () => {
+                    if (!socket?.connected) {
+                        showToast("Chưa kết nối máy chủ.", "error");
+                        return;
+                    }
+                    const shareText = `🔗 Đã chia sẻ bài viết của @${post.username}${post.content ? `:\n"${post.content.slice(0, 300)}"` : ""}`;
+                    socket.emit("private_message", {
+                        id: createClientID(),
+                        to: friend.username,
+                        text: shareText,
+                        image: post.image || "",
+                        sharedPost: {
+                            id: post.id,
+                            username: post.username,
+                            content: String(post.content || "").slice(0, 500),
+                            image: post.image || "",
+                            video: post.video || ""
+                        },
+                        time: Date.now()
+                    });
+                    sendBtn.disabled = true;
+                    sendBtn.textContent = "Đã gửi ✓";
+                    sendBtn.style.background = "#10b981";
+                    showToast(`Đã gửi bài viết cho ${friend.username}!`, "success");
+                });
+
+                listEl.appendChild(row);
+            });
+        };
+
+        if (searchInput) {
+            searchInput.value = "";
+            searchInput.oninput = renderShareFriends;
+        }
+        renderShareFriends();
+        modal.style.display = "flex";
+    }
+
+    /* =====================================================
+       M4 SOCIAL - REACTIONS & COMMENTS HELPERS
+    ===================================================== */
+
+    function getReactionSummaryHTML(post) {
+        const counts = post.reactionCounts || {
+            like: Number(post.likesCount || 0),
+            heart: Number(post.heartsCount || 0),
+            haha: 0,
+            wow: 0,
+            sad: 0,
+            angry: 0
+        };
+
+        const activeTypes = Object.keys(REACTION_META).filter(
+            type => Number(counts[type] || 0) > 0
+        );
+        const total = activeTypes.reduce(
+            (sum, type) => sum + Number(counts[type] || 0),
+            0
+        );
+
+        if (!total) {
+            return `<span style="font-size:12px;opacity:.65;">Chưa có cảm xúc</span>`;
+        }
+
+        const icons = activeTypes
+            .sort((a, b) => Number(counts[b] || 0) - Number(counts[a] || 0))
+            .map(type => `<span title="${REACTION_META[type].label}: ${counts[type]}">${REACTION_META[type].emoji}</span>`)
+            .join("");
+
+        return `
+            <span style="display:inline-flex;align-items:center;gap:4px;font-size:12px;">
+                <span style="display:inline-flex;align-items:center;letter-spacing:-1px;">${icons}</span>
+                <strong>${total}</strong>
+            </span>
+        `;
+    }
+
+    async function sendPostReaction(postId, type) {
+        if (!currentUser || !postId) return;
+
+        try {
+            const res = await requestJSON(
+                `/api/posts/${encodeURIComponent(postId)}/react`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ type })
+                }
+            );
+
+            applyPostReactionUpdate({
+                postId,
+                myReaction: res.myReaction,
+                byUser: currentUser.username,
+                reactionCounts: res.reactionCounts,
+                reactionsTotal: res.reactionsTotal,
+                likesCount: res.likesCount,
+                heartsCount: res.heartsCount
+            }, true);
+
+            // Nếu là video và user vừa thả cảm xúc hoặc gỡ cảm xúc -> cập nhật tab Video đã thích
+            const targetPost = socialPosts.find(p => String(p.id) === String(postId));
+            if (targetPost?.video) {
+                if (res.myReaction) {
+                    if (!profileLikedVideos.some(v => String(v.id) === String(postId))) {
+                        profileLikedVideos.unshift({
+                            ...targetPost,
+                            myReaction: res.myReaction,
+                            reactionCounts: res.reactionCounts,
+                            reactionsTotal: res.reactionsTotal
+                        });
+                    }
+                } else {
+                    profileLikedVideos = profileLikedVideos.filter(
+                        v => String(v.id) !== String(postId)
+                    );
+                }
+                if (activeProfileTab === "liked_videos") {
+                    renderOwnProfilePosts();
+                }
+            }
+        } catch (error) {
+            showToast(error.message || "Không thể thả cảm xúc.", "error");
+        }
+    }
+
+    function applyPostReactionUpdate(data, isSelfAction = false) {
+        if (!data?.postId) return;
+        const postId = String(data.postId);
+
+        const patch = post => {
+            if (String(post.id) !== postId) return post;
+            const isMineEvent = isSelfAction || (data.byUser && isCurrentUser(data.byUser));
+            return {
+                ...post,
+                ...(data.reactionCounts ? { reactionCounts: data.reactionCounts } : {}),
+                ...(typeof data.reactionsTotal === "number" ? { reactionsTotal: data.reactionsTotal } : {}),
+                ...(typeof data.likesCount === "number" ? { likesCount: data.likesCount } : {}),
+                ...(typeof data.heartsCount === "number" ? { heartsCount: data.heartsCount } : {}),
+                ...(isMineEvent && data.myReaction !== undefined ? { myReaction: data.myReaction } : {})
+            };
+        };
+
+        socialPosts = socialPosts.map(patch);
+        profileReposts = profileReposts.map(patch);
+        profileLikedVideos = profileLikedVideos.map(patch);
+
+        // Cập nhật trực tiếp trên tất cả card của postId đang hiển thị (không làm gián đoạn video đang phát)
+        document.querySelectorAll(`.social-post-card[data-post-id="${CSS.escape(postId)}"]`).forEach(card => {
+            const updatedPost =
+                socialPosts.find(p => String(p.id) === postId) ||
+                profileReposts.find(p => String(p.id) === postId) ||
+                profileLikedVideos.find(p => String(p.id) === postId);
+            if (!updatedPost) return;
+
+            const summaryEl = card.querySelector("[data-reaction-summary]");
+            if (summaryEl) {
+                summaryEl.innerHTML = getReactionSummaryHTML(updatedPost);
+            }
+
+            const mainReactBtn = card.querySelector("[data-main-react-btn]");
+            if (mainReactBtn) {
+                const activeMeta = updatedPost.myReaction && REACTION_META[updatedPost.myReaction];
+                mainReactBtn.innerHTML = activeMeta
+                    ? `${activeMeta.emoji} ${activeMeta.label}`
+                    : "👍 Thích";
+                mainReactBtn.style.color = activeMeta ? activeMeta.color : "inherit";
+                mainReactBtn.style.fontWeight = activeMeta ? "700" : "500";
+            }
+        });
+    }
+
+    function renderCommentsTree(post, commentsContainer) {
+        if (!commentsContainer) return;
+
+        const allComments = Array.isArray(post.comments) ? post.comments : [];
+        const commentById = new Map(allComments.map(c => [String(c.id), c]));
+
+        // Gom bình luận gốc và các bình luận trả lời
+        const topLevel = [];
+        const repliesByRoot = new Map();
+
+        allComments.forEach(c => {
+            if (!c.parentId || !commentById.has(String(c.parentId))) {
+                topLevel.push(c);
+            } else {
+                // Tìm root parent để hiển thị thread gọn 2 cấp
+                let root = commentById.get(String(c.parentId));
+                let guard = 0;
+                while (root?.parentId && commentById.has(String(root.parentId)) && guard < 10) {
+                    root = commentById.get(String(root.parentId));
+                    guard++;
+                }
+                const rootId = String(root.id);
+                if (!repliesByRoot.has(rootId)) repliesByRoot.set(rootId, []);
+                repliesByRoot.get(rootId).push(c);
+            }
+        });
+
+        const buildSingleCommentHTML = (c, isReply = false) => {
+            const canDel = Boolean(c.mine || isCurrentUser(c.username));
+            const replyTag = c.replyToUsername
+                ? `<span style="color:#818cf8;font-weight:600;margin-right:4px;">@${escapeHTML(c.replyToUsername)}</span>`
+                : "";
+
+            return `
+                <div data-comment-id="${escapeHTML(c.id)}" style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;${isReply ? "margin-left:32px;padding-left:10px;border-left:2px solid rgba(255,255,255,.12);" : ""}">
+                    <div
+                        data-profile-username="${escapeHTML(c.username)}"
+                        title="Xem hồ sơ ${escapeHTML(c.username)}"
+                        style="width:${isReply ? "24px" : "28px"};height:${isReply ? "24px" : "28px"};border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;cursor:pointer;"
+                    >
+                        ${renderAvatar(c.avatar, c.username)}
+                    </div>
+                    <div style="flex:1;min-width:0;">
+                        <div style="background:rgba(255,255,255,.06);padding:7px 10px;border-radius:10px;display:inline-block;max-width:100%;">
+                            <strong
+                                data-profile-username="${escapeHTML(c.username)}"
+                                style="font-size:12px;cursor:pointer;display:block;margin-bottom:2px;"
+                            >${escapeHTML(c.username)}</strong>
+                            <div style="font-size:13px;white-space:pre-wrap;word-break:break-word;">${replyTag}${escapeHTML(c.content)}</div>
+                        </div>
+                        <div style="display:flex;gap:10px;align-items:center;font-size:11px;opacity:.75;margin-top:3px;padding-left:4px;">
+                            <span>${escapeHTML(formatTime(c.createdAt))}</span>
+                            <button type="button" data-reply-comment-id="${escapeHTML(c.id)}" data-reply-comment-user="${escapeHTML(c.username)}" style="background:none;border:none;color:inherit;font-weight:600;cursor:pointer;padding:0;font-size:11px;">Trả lời</button>
+                            ${canDel ? `<button type="button" data-delete-comment-id="${escapeHTML(c.id)}" style="background:none;border:none;color:#f87171;cursor:pointer;padding:0;font-size:11px;">Xóa</button>` : ""}
+                        </div>
+                    </div>
+                </div>
+            `;
+        };
+
+        if (!topLevel.length) {
+            commentsContainer.innerHTML = `<div style="font-size:12px;opacity:.65;padding:6px 0;">Chưa có bình luận nào. Hãy là người đầu tiên bình luận!</div>`;
+            return;
+        }
+
+        commentsContainer.innerHTML = topLevel.map(c => {
+            const children = repliesByRoot.get(String(c.id)) || [];
+            return buildSingleCommentHTML(c, false) +
+                children.map(r => buildSingleCommentHTML(r, true)).join("");
+        }).join("");
+    }
+
+    /* =====================================================
+       M4 SOCIAL - RENDER POSTS (VIDEO + REACTIONS + COMMENTS + SHARE/REPOST)
+    ===================================================== */
+
+    function renderSocialPost(post, target = socialFeedList, options = {}) {
         if (!target || !post) return;
 
         const article = document.createElement("article");
@@ -770,12 +1570,24 @@ document.addEventListener("DOMContentLoaded", () => {
         const image = String(post.image || "");
         const video = String(post.video || "");
         const time = formatTime(post.createdAt || post.time);
+        const commentsList = Array.isArray(post.comments) ? post.comments : [];
+
+        if (options.repostedBadge) {
+            const badge = document.createElement("div");
+            badge.style.cssText =
+                "font-size:12px;font-weight:600;color:#facc15;margin-bottom:8px;display:flex;align-items:center;gap:5px;";
+            badge.textContent = options.repostedBadge;
+            article.appendChild(badge);
+        }
 
         const header = document.createElement("div");
         header.className = "social-post-header";
 
         const avatarBox = document.createElement("div");
         avatarBox.className = "social-post-avatar";
+        avatarBox.dataset.profileUsername = username;
+        avatarBox.title = `Xem hồ sơ ${username}`;
+        avatarBox.style.cursor = "pointer";
         avatarBox.innerHTML = renderAvatar(avatar, username);
 
         const authorBox = document.createElement("div");
@@ -783,6 +1595,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const authorName = document.createElement("strong");
         authorName.textContent = username;
+        authorName.dataset.profileUsername = username;
+        authorName.title = `Xem hồ sơ ${username}`;
+        authorName.style.cursor = "pointer";
 
         const timeText = document.createElement("small");
         timeText.textContent = time;
@@ -833,6 +1648,284 @@ document.addEventListener("DOMContentLoaded", () => {
             article.appendChild(imageBox);
         }
 
+        /* STATS BAR (REACTIONS SUMMARY + COMMENT & REPOST COUNT) */
+        const statsBar = document.createElement("div");
+        statsBar.style.cssText =
+            "display:flex;justify-content:space-between;align-items:center;padding:8px 0 6px;margin-top:8px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;opacity:.85;";
+
+        const reactionSummaryEl = document.createElement("div");
+        reactionSummaryEl.dataset.reactionSummary = "1";
+        reactionSummaryEl.innerHTML = getReactionSummaryHTML(post);
+
+        const rightCounters = document.createElement("div");
+        rightCounters.style.cssText = "display:flex;gap:12px;";
+        rightCounters.innerHTML = `
+            <span data-comment-count>${commentsList.length} bình luận</span>
+            <span data-repost-count>${Number(post.repostsCount || 0)} đăng lại</span>
+        `;
+
+        statsBar.appendChild(reactionSummaryEl);
+        statsBar.appendChild(rightCounters);
+        article.appendChild(statsBar);
+
+        /* INTERACTION BAR: REACTIONS (LIKE/HAHA/HEART/...) + COMMENT + TIKTOK REPOST + SHARE */
+        const interactionBar = document.createElement("div");
+        interactionBar.style.cssText =
+            "display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;border-top:1px solid rgba(255,255,255,.08);border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap;position:relative;";
+
+        // Reaction wrapper with hover/click picker
+        const reactWrap = document.createElement("div");
+        reactWrap.style.cssText = "position:relative;display:inline-flex;align-items:center;";
+
+        const activeMeta = post.myReaction && REACTION_META[post.myReaction];
+        const mainReactBtn = document.createElement("button");
+        mainReactBtn.type = "button";
+        mainReactBtn.dataset.mainReactBtn = "1";
+        mainReactBtn.style.cssText =
+            `padding:6px 10px;border-radius:8px;border:none;background:rgba(255,255,255,.06);color:${activeMeta ? activeMeta.color : "inherit"};font-size:13px;font-weight:${activeMeta ? "700" : "500"};cursor:pointer;display:inline-flex;align-items:center;gap:5px;`;
+        mainReactBtn.innerHTML = activeMeta
+            ? `${activeMeta.emoji} ${activeMeta.label}`
+            : "👍 Thích";
+
+        const pickerTriggerBtn = document.createElement("button");
+        pickerTriggerBtn.type = "button";
+        pickerTriggerBtn.title = "Chọn cảm xúc (Haha, Yêu thích, Wow, Buồn, Phẫn nộ)";
+        pickerTriggerBtn.textContent = "▾";
+        pickerTriggerBtn.style.cssText =
+            "padding:6px 7px;margin-left:2px;border-radius:8px;border:none;background:rgba(255,255,255,.06);color:inherit;font-size:12px;cursor:pointer;";
+
+        const pickerTray = document.createElement("div");
+        pickerTray.style.cssText =
+            "position:absolute;bottom:100%;left:0;margin-bottom:6px;padding:6px 8px;border-radius:999px;background:#18191c;border:1px solid rgba(255,255,255,.16);box-shadow:0 8px 24px rgba(0,0,0,.55);display:none;gap:6px;z-index:50;";
+
+        Object.entries(REACTION_META).forEach(([type, meta]) => {
+            const emoBtn = document.createElement("button");
+            emoBtn.type = "button";
+            emoBtn.title = meta.label;
+            emoBtn.textContent = meta.emoji;
+            emoBtn.style.cssText =
+                "background:none;border:none;font-size:20px;cursor:pointer;padding:2px 4px;transition:transform .12s ease;";
+            emoBtn.addEventListener("mouseenter", () => {
+                emoBtn.style.transform = "scale(1.25)";
+            });
+            emoBtn.addEventListener("mouseleave", () => {
+                emoBtn.style.transform = "scale(1)";
+            });
+            emoBtn.addEventListener("click", e => {
+                e.stopPropagation();
+                pickerTray.style.display = "none";
+                sendPostReaction(post.id, type);
+            });
+            pickerTray.appendChild(emoBtn);
+        });
+
+        let hidePickerTimer = null;
+        const showPicker = () => {
+            clearTimeout(hidePickerTimer);
+            pickerTray.style.display = "flex";
+        };
+        const hidePicker = () => {
+            hidePickerTimer = setTimeout(() => {
+                pickerTray.style.display = "none";
+            }, 220);
+        };
+
+        reactWrap.addEventListener("mouseenter", showPicker);
+        reactWrap.addEventListener("mouseleave", hidePicker);
+
+        mainReactBtn.addEventListener("click", () => {
+            const nextType = post.myReaction || "like";
+            sendPostReaction(post.id, nextType);
+        });
+
+        pickerTriggerBtn.addEventListener("click", e => {
+            e.stopPropagation();
+            pickerTray.style.display = pickerTray.style.display === "flex" ? "none" : "flex";
+        });
+
+        reactWrap.appendChild(pickerTray);
+        reactWrap.appendChild(mainReactBtn);
+        reactWrap.appendChild(pickerTriggerBtn);
+
+        // Comment toggle button
+        const commentToggleBtn = document.createElement("button");
+        commentToggleBtn.type = "button";
+        commentToggleBtn.style.cssText =
+            "padding:6px 10px;border-radius:8px;border:none;background:rgba(255,255,255,.06);color:inherit;font-size:13px;cursor:pointer;";
+        commentToggleBtn.textContent = "💬 Bình luận";
+
+        // TikTok-style Repost button
+        const repostBtn = document.createElement("button");
+        repostBtn.type = "button";
+        repostBtn.style.cssText =
+            `padding:6px 10px;border-radius:8px;border:none;background:${post.reposted ? "rgba(250,204,21,.2)" : "rgba(255,255,255,.06)"};color:${post.reposted ? "#facc15" : "inherit"};font-size:13px;font-weight:${post.reposted ? "700" : "500"};cursor:pointer;`;
+        repostBtn.textContent = post.reposted ? "🔁 Đã đăng lại" : "🔁 Đăng lại";
+        repostBtn.addEventListener("click", async () => {
+            repostBtn.disabled = true;
+            await toggleRepostPost(post);
+            repostBtn.disabled = false;
+        });
+
+        // Share button
+        const shareBtn = document.createElement("button");
+        shareBtn.type = "button";
+        shareBtn.style.cssText =
+            "padding:6px 10px;border-radius:8px;border:none;background:rgba(255,255,255,.06);color:inherit;font-size:13px;cursor:pointer;";
+        shareBtn.textContent = "↗ Chia sẻ";
+        shareBtn.addEventListener("click", () => {
+            openSharePostModal(post);
+        });
+
+        interactionBar.appendChild(reactWrap);
+        interactionBar.appendChild(commentToggleBtn);
+        interactionBar.appendChild(repostBtn);
+        interactionBar.appendChild(shareBtn);
+        article.appendChild(interactionBar);
+
+        /* COMMENTS & REPLY SECTION */
+        const commentsSection = document.createElement("div");
+        commentsSection.style.cssText =
+            `margin-top:8px;display:${openCommentsPostIds.has(String(post.id)) || commentsList.length > 0 ? "block" : "none"};`;
+
+        const commentsListEl = document.createElement("div");
+        commentsListEl.dataset.commentsList = "1";
+        renderCommentsTree(post, commentsListEl);
+
+        const replyIndicator = document.createElement("div");
+        replyIndicator.style.cssText =
+            "display:none;align-items:center;justify-content:space-between;padding:4px 8px;margin-top:8px;border-radius:6px;background:rgba(88,101,242,.18);font-size:12px;";
+
+        const commentForm = document.createElement("form");
+        commentForm.style.cssText = "display:flex;gap:6px;margin-top:8px;";
+        commentForm.innerHTML = `
+            <input type="text" maxlength="2000" placeholder="Viết bình luận..." style="flex:1;padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.22);color:inherit;font-size:13px;">
+            <button type="submit" style="padding:7px 12px;border-radius:8px;border:none;background:#5865f2;color:#fff;font-size:12px;font-weight:600;cursor:pointer;">Gửi</button>
+        `;
+
+        const commentInput = commentForm.querySelector("input");
+
+        const syncReplyIndicator = () => {
+            const activeReply = replyingCommentMap.get(String(post.id));
+            if (activeReply) {
+                replyIndicator.style.display = "flex";
+                replyIndicator.innerHTML = `
+                    <span>Đang trả lời <strong>@${escapeHTML(activeReply.username)}</strong></span>
+                    <button type="button" data-cancel-comment-reply style="background:none;border:none;color:inherit;cursor:pointer;font-size:14px;">×</button>
+                `;
+                if (commentInput) {
+                    commentInput.placeholder = `Trả lời @${activeReply.username}...`;
+                }
+            } else {
+                replyIndicator.style.display = "none";
+                replyIndicator.innerHTML = "";
+                if (commentInput) {
+                    commentInput.placeholder = "Viết bình luận...";
+                }
+            }
+        };
+
+        syncReplyIndicator();
+
+        replyIndicator.addEventListener("click", e => {
+            if (e.target.closest("[data-cancel-comment-reply]")) {
+                replyingCommentMap.delete(String(post.id));
+                syncReplyIndicator();
+            }
+        });
+
+        commentsListEl.addEventListener("click", async e => {
+            const replyTrigger = e.target.closest("[data-reply-comment-id]");
+            if (replyTrigger) {
+                replyingCommentMap.set(String(post.id), {
+                    id: replyTrigger.dataset.replyCommentId,
+                    username: replyTrigger.dataset.replyCommentUser
+                });
+                syncReplyIndicator();
+                commentInput?.focus();
+                return;
+            }
+
+            const delTrigger = e.target.closest("[data-delete-comment-id]");
+            if (delTrigger) {
+                const commentId = delTrigger.dataset.deleteCommentId;
+                if (!commentId) return;
+                try {
+                    await requestJSON(
+                        `/api/posts/${encodeURIComponent(post.id)}/comments/${encodeURIComponent(commentId)}`,
+                        { method: "DELETE" }
+                    );
+                    post.comments = (post.comments || []).filter(
+                        c => String(c.id) !== String(commentId)
+                    );
+                    renderCommentsTree(post, commentsListEl);
+                    const countEl = article.querySelector("[data-comment-count]");
+                    if (countEl) countEl.textContent = `${post.comments.length} bình luận`;
+                } catch (err) {
+                    showToast(err.message || "Không thể xóa bình luận.", "error");
+                }
+            }
+        });
+
+        commentToggleBtn.addEventListener("click", () => {
+            const isHidden = commentsSection.style.display === "none";
+            commentsSection.style.display = isHidden ? "block" : "none";
+            if (isHidden) {
+                openCommentsPostIds.add(String(post.id));
+                commentInput?.focus();
+            } else {
+                openCommentsPostIds.delete(String(post.id));
+            }
+        });
+
+        commentForm.addEventListener("submit", async e => {
+            e.preventDefault();
+            const text = String(commentInput?.value || "").trim();
+            if (!text) return;
+
+            const activeReply = replyingCommentMap.get(String(post.id)) || null;
+            const submitBtn = commentForm.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+
+            try {
+                const res = await requestJSON(
+                    `/api/posts/${encodeURIComponent(post.id)}/comments`,
+                    {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            content: text,
+                            parentId: activeReply?.id || null,
+                            replyToUsername: activeReply?.username || ""
+                        })
+                    }
+                );
+
+                if (res?.comment) {
+                    if (!Array.isArray(post.comments)) post.comments = [];
+                    if (!post.comments.some(c => String(c.id) === String(res.comment.id))) {
+                        post.comments.push(res.comment);
+                    }
+                    renderCommentsTree(post, commentsListEl);
+                    const countEl = article.querySelector("[data-comment-count]");
+                    if (countEl) countEl.textContent = `${post.comments.length} bình luận`;
+                }
+
+                if (commentInput) commentInput.value = "";
+                replyingCommentMap.delete(String(post.id));
+                syncReplyIndicator();
+            } catch (err) {
+                showToast(err.message || "Không thể gửi bình luận.", "error");
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+
+        commentsSection.appendChild(commentsListEl);
+        commentsSection.appendChild(replyIndicator);
+        commentsSection.appendChild(commentForm);
+        article.appendChild(commentsSection);
+
+        /* DELETE POST BUTTON (FOR AUTHOR) */
         const canDelete = Boolean(
             post.mine ||
             (currentUser && normalize(post.username) === normalize(currentUser.username))
@@ -841,6 +1934,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (canDelete) {
             const actions = document.createElement("div");
             actions.className = "social-post-actions";
+            actions.style.marginTop = "8px";
 
             const deleteButton = document.createElement("button");
             deleteButton.type = "button";
@@ -866,6 +1960,12 @@ document.addEventListener("DOMContentLoaded", () => {
                     socialPosts = socialPosts.filter(
                         item => String(item.id) !== String(post.id)
                     );
+                    profileReposts = profileReposts.filter(
+                        item => String(item.id) !== String(post.id)
+                    );
+                    profileLikedVideos = profileLikedVideos.filter(
+                        item => String(item.id) !== String(post.id)
+                    );
 
                     article.remove();
 
@@ -881,7 +1981,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 } catch (error) {
                     deleteButton.disabled = false;
                     deleteButton.textContent = "Xóa bài viết";
-                    alert(error.message || "Không thể xóa bài viết.");
+                    showToast(error.message || "Không thể xóa bài viết.", "error");
                 }
             });
 
@@ -929,13 +2029,76 @@ document.addEventListener("DOMContentLoaded", () => {
             normalize(post.username) === normalize(currentUser?.username)
         );
 
+        // Thanh 3 nút chuyển tab trên trang cá nhân: Bài viết | Bài đăng đã đăng lại | Video đã thích
+        const tabBar = document.createElement("div");
+        tabBar.style.cssText =
+            "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.12);";
+
+        const tabs = [
+            { key: "posts", label: `📝 Bài viết (${ownPosts.length})` },
+            { key: "reposts", label: `🔁 Bài đăng đã đăng lại (${profileReposts.length})` },
+            { key: "liked_videos", label: `❤️ Video đã thích (${profileLikedVideos.length})` }
+        ];
+
+        tabs.forEach(tab => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            const isActive = activeProfileTab === tab.key;
+            btn.textContent = tab.label;
+            btn.style.cssText =
+                `padding:7px 13px;border-radius:9px;border:1px solid ${isActive ? "#5865f2" : "rgba(255,255,255,.16)"};background:${isActive ? "rgba(88,101,242,.26)" : "rgba(255,255,255,.04)"};color:inherit;font-size:13px;font-weight:${isActive ? "700" : "500"};cursor:pointer;`;
+            btn.addEventListener("click", () => {
+                activeProfileTab = tab.key;
+                renderOwnProfilePosts();
+            });
+            tabBar.appendChild(btn);
+        });
+
+        socialProfilePosts.appendChild(tabBar);
+
+        const listContainer = document.createElement("div");
+        socialProfilePosts.appendChild(listContainer);
+
+        if (activeProfileTab === "reposts") {
+            if (!profileReposts.length) {
+                const empty = document.createElement("div");
+                empty.style.cssText = "opacity:.75;font-size:13px;padding:12px 0;";
+                empty.textContent = "Bạn chưa đăng lại bài viết hoặc video nào.";
+                listContainer.appendChild(empty);
+                return;
+            }
+            profileReposts.forEach(post => {
+                renderSocialPost(post, listContainer, {
+                    repostedBadge: "🔁 Bạn đã đăng lại"
+                });
+            });
+            return;
+        }
+
+        if (activeProfileTab === "liked_videos") {
+            if (!profileLikedVideos.length) {
+                const empty = document.createElement("div");
+                empty.style.cssText = "opacity:.75;font-size:13px;padding:12px 0;";
+                empty.textContent = "Bạn chưa thích video nào.";
+                listContainer.appendChild(empty);
+                return;
+            }
+            profileLikedVideos.forEach(post => {
+                renderSocialPost(post, listContainer);
+            });
+            return;
+        }
+
         if (!ownPosts.length) {
-            socialProfilePosts.textContent = "Bạn chưa có bài viết nào.";
+            const empty = document.createElement("div");
+            empty.style.cssText = "opacity:.75;font-size:13px;padding:12px 0;";
+            empty.textContent = "Bạn chưa có bài viết nào.";
+            listContainer.appendChild(empty);
             return;
         }
 
         ownPosts.forEach(post => {
-            renderSocialPost(post, socialProfilePosts);
+            renderSocialPost(post, listContainer);
         });
     }
 
@@ -1108,8 +2271,9 @@ document.addEventListener("DOMContentLoaded", () => {
         modal.innerHTML = `
             <div data-story-box style="width:100%;max-width:420px;border-radius:14px;overflow:hidden;background:#18181b;color:#fff;box-shadow:0 16px 40px rgba(0,0,0,.6);">
                 <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;background:rgba(0,0,0,.35);">
-                    <div data-story-author style="font-size:13px;font-weight:700;"></div>
+                    <div data-story-author style="font-size:13px;font-weight:700;cursor:pointer;"></div>
                     <div style="display:flex;gap:8px;align-items:center;">
+                        <button type="button" data-story-like style="padding:4px 9px;border-radius:6px;border:1px solid rgba(255,255,255,.22);background:transparent;color:#fff;font-size:12px;cursor:pointer;">❤️ 0</button>
                         <button type="button" data-story-delete style="display:none;padding:4px 9px;border-radius:6px;border:none;background:#ef4444;color:#fff;font-size:12px;cursor:pointer;">Xóa</button>
                         <button type="button" data-story-close style="background:none;border:none;color:#fff;font-size:22px;cursor:pointer;line-height:1;">×</button>
                     </div>
@@ -1134,11 +2298,32 @@ document.addEventListener("DOMContentLoaded", () => {
             if (!story) return;
             const authorEl = modal.querySelector("[data-story-author]");
             const bodyEl = modal.querySelector("[data-story-body]");
+            const likeBtn = modal.querySelector("[data-story-like]");
             const delBtn = modal.querySelector("[data-story-delete]");
 
             if (authorEl) {
-                authorEl.textContent = `${story.username} · ${formatRemainingHours(story.expiresAt)}`;
+                authorEl.dataset.profileUsername = story.username;
+                authorEl.textContent = `${story.username} · ${formatRemainingHours(story.expiresAt || (Number(story.createdAt || Date.now()) + 24 * 60 * 60 * 1000))}`;
             }
+
+            if (likeBtn) {
+                likeBtn.textContent = `${story.liked ? "❤️" : "🤍"} ${Number(story.likesCount || 0)}`;
+                likeBtn.onclick = async () => {
+                    try {
+                        const res = await requestJSON(
+                            `/api/stories/${encodeURIComponent(story.id)}/like`,
+                            { method: "POST" }
+                        );
+                        story.liked = Boolean(res.liked);
+                        story.likesCount = Number(res.likesCount || 0);
+                        likeBtn.textContent = `${story.liked ? "❤️" : "🤍"} ${story.likesCount}`;
+                    } catch (err) {
+                        showToast(err.message || "Không thể thích story.", "error");
+                    }
+                };
+            }
+
+            const captionText = story.caption || story.text || "";
 
             if (bodyEl) {
                 bodyEl.style.background = story.bgColor || "#18181b";
@@ -1148,8 +2333,8 @@ document.addEventListener("DOMContentLoaded", () => {
                 } else if (story.image) {
                     mediaHtml = `<img src="${escapeHTML(story.image)}" alt="Story" style="max-width:100%;max-height:360px;border-radius:10px;object-fit:contain;">`;
                 }
-                const capHtml = story.caption
-                    ? `<div style="font-size:16px;font-weight:600;white-space:pre-wrap;">${escapeHTML(story.caption)}</div>`
+                const capHtml = captionText
+                    ? `<div style="font-size:16px;font-weight:600;white-space:pre-wrap;">${escapeHTML(captionText)}</div>`
                     : "";
                 bodyEl.innerHTML = mediaHtml + capHtml;
             }
@@ -1165,7 +2350,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         renderStoriesBar();
                         closeViewer();
                     } catch (err) {
-                        alert(err.message || "Không thể xóa story.");
+                        showToast(err.message || "Không thể xóa story.", "error");
                     }
                 };
             }
@@ -1199,7 +2384,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 </div>
                 <form data-story-create-form style="display:flex;flex-direction:column;gap:10px;">
                     <textarea name="caption" rows="3" maxlength="300" placeholder="Nội dung story..." style="width:100%;padding:9px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit;box-sizing:border-box;"></textarea>
-                    <label style="font-size:12px;">Ảnh hoặc Video story (tối đa 25MB video):
+                    <label style="font-size:12px;">Ảnh hoặc Video story (tối đa 30MB video):
                         <input type="file" name="media" accept="image/*,video/mp4,video/webm,video/ogg,video/quicktime" style="display:block;margin-top:4px;font-size:12px;">
                     </label>
                     <div data-story-create-msg style="font-size:12px;color:#f87171;min-height:16px;"></div>
@@ -1224,9 +2409,9 @@ document.addEventListener("DOMContentLoaded", () => {
             tempVid = "";
             if (!file) return;
             if (file.type.startsWith("video/")) {
-                readVideoDataURL(file, 25 * 1024 * 1024, v => { tempVid = v; }, err => setMessage(msgEl, err));
+                readVideoDataURL(file, 30 * 1024 * 1024, v => { tempVid = v; }, err => setMessage(msgEl, err));
             } else {
-                readImageDataURL(file, 7 * 1024 * 1024, img => { tempImg = img; }, err => setMessage(msgEl, err));
+                readImageDataURL(file, 10 * 1024 * 1024, img => { tempImg = img; }, err => setMessage(msgEl, err));
             }
         });
 
@@ -1249,7 +2434,12 @@ document.addEventListener("DOMContentLoaded", () => {
             const res = await requestJSON("/api/stories", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ caption, image, video })
+                body: JSON.stringify({
+                    caption,
+                    text: caption,
+                    image,
+                    video
+                })
             });
             if (res?.story && !socialStories.some(s => String(s.id) === String(res.story.id))) {
                 socialStories.unshift(res.story);
@@ -1269,11 +2459,17 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!container) return;
 
         const nowMs = Date.now();
-        socialStories = socialStories.filter(s => Number(s.expiresAt || 0) > nowMs);
+        socialStories = socialStories.filter(s => {
+            const exp = Number(s.expiresAt || (Number(s.createdAt || nowMs) + 24 * 60 * 60 * 1000));
+            return exp > nowMs;
+        });
 
         const q = normalize(socialGlobalSearch?.value);
         const list = q
-            ? socialStories.filter(s => normalize(s.username).includes(q) || normalize(s.caption).includes(q))
+            ? socialStories.filter(s =>
+                normalize(s.username).includes(q) ||
+                normalize(s.caption || s.text).includes(q)
+            )
             : socialStories;
 
         container.innerHTML = "";
@@ -1321,9 +2517,9 @@ document.addEventListener("DOMContentLoaded", () => {
         selectedStoryVideo = "";
         if (!file) return;
         if (file.type.startsWith("video/")) {
-            readVideoDataURL(file, 25 * 1024 * 1024, v => { selectedStoryVideo = v; }, err => setMessage(storyFeedback, err));
+            readVideoDataURL(file, 30 * 1024 * 1024, v => { selectedStoryVideo = v; }, err => setMessage(storyFeedback, err));
         } else {
-            readImageDataURL(file, 7 * 1024 * 1024, img => { selectedStoryImage = img; }, err => setMessage(storyFeedback, err));
+            readImageDataURL(file, 10 * 1024 * 1024, img => { selectedStoryImage = img; }, err => setMessage(storyFeedback, err));
         }
     });
 
@@ -1375,7 +2571,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     /* =====================================================
-       M4 SOCIAL GROUPS - AVATAR STRIP + GROUP CHAT + ACTIONS
+       M4 SOCIAL GROUPS - EDIT GROUP PROFILE + ROLES + AVATAR STRIP + GROUP CHAT
     ===================================================== */
 
     function renderAvatarStripHTML(memberAvatars = [], maxShow = 8) {
@@ -1387,8 +2583,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const items = shown.map(m => `
             <span
+                data-profile-username="${escapeHTML(m.username || "")}"
                 title="${escapeHTML(m.username || "")}"
-                style="width:26px;height:26px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#374151;color:#fff;font-size:11px;font-weight:700;border:2px solid var(--panel, #1e1f22);margin-left:-6px;flex-shrink:0;"
+                style="width:26px;height:26px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#374151;color:#fff;font-size:11px;font-weight:700;border:2px solid var(--panel, #1e1f22);margin-left:-6px;flex-shrink:0;cursor:pointer;"
             >
                 ${renderAvatar(m.avatar, m.username)}
             </span>
@@ -1476,7 +2673,7 @@ document.addEventListener("DOMContentLoaded", () => {
             }
             readImageDataURL(
                 file,
-                7 * 1024 * 1024,
+                10 * 1024 * 1024,
                 url => {
                     tempGroupAvatar = url;
                     setMessage(msgBox, "");
@@ -1522,6 +2719,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 form.reset();
                 closeModal();
                 await loadGroupsData();
+                showToast("Đã tạo nhóm thành công!", "success");
             } catch (error) {
                 setMessage(msgBox, error.message || "Không thể tạo nhóm.");
             } finally {
@@ -1543,9 +2741,200 @@ document.addEventListener("DOMContentLoaded", () => {
         return modal;
     }
 
+    function ensureEditGroupModal() {
+        if (editGroupModalEl) return editGroupModalEl;
+
+        const modal = document.createElement("div");
+        modal.id = "m4EditGroupModal";
+        modal.className = "modal hidden";
+        modal.style.cssText =
+            "position:fixed;inset:0;z-index:10010;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.7);padding:16px;";
+
+        let editingGroup = null;
+        let tempAvatar = "";
+        let tempCover = "";
+
+        modal.innerHTML = `
+            <div style="width:100%;max-width:460px;background:var(--panel, #1e1f22);color:var(--text, #fff);padding:20px;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.45);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                    <h3 style="margin:0;font-size:18px;">Chỉnh sửa hồ sơ nhóm</h3>
+                    <button type="button" data-close-group-edit style="background:none;border:none;color:inherit;font-size:22px;cursor:pointer;">×</button>
+                </div>
+                <form data-group-edit-form style="display:flex;flex-direction:column;gap:12px;">
+                    <div>
+                        <label style="display:block;font-size:13px;margin-bottom:4px;">Tên nhóm *</label>
+                        <input type="text" name="name" required maxlength="80" style="width:100%;padding:9px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit;box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:13px;margin-bottom:4px;">Quyền riêng tư</label>
+                        <select name="privacy" style="width:100%;padding:9px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:var(--panel, #1e1f22);color:inherit;box-sizing:border-box;">
+                            <option value="public">Công khai (Public)</option>
+                            <option value="private">Riêng tư (Private)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:13px;margin-bottom:4px;">Mô tả nhóm</label>
+                        <textarea name="description" rows="3" maxlength="1000" style="width:100%;padding:9px 11px;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:rgba(0,0,0,.25);color:inherit;box-sizing:border-box;resize:vertical;"></textarea>
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:13px;margin-bottom:4px;">Ảnh đại diện nhóm mới (tùy chọn)</label>
+                        <input type="file" name="avatarFile" accept="image/*" style="font-size:12px;">
+                    </div>
+                    <div>
+                        <label style="display:block;font-size:13px;margin-bottom:4px;">Ảnh bìa nhóm mới (tùy chọn)</label>
+                        <input type="file" name="coverFile" accept="image/*" style="font-size:12px;">
+                    </div>
+                    <div data-group-edit-msg style="font-size:13px;min-height:18px;color:#f87171;"></div>
+                    <div style="display:flex;justify-content:flex-end;gap:8px;">
+                        <button type="button" data-close-group-edit style="padding:8px 14px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;cursor:pointer;">Hủy</button>
+                        <button type="submit" style="padding:8px 16px;border-radius:8px;border:none;background:#5865f2;color:#fff;font-weight:600;cursor:pointer;">Lưu thay đổi</button>
+                    </div>
+                </form>
+            </div>
+        `;
+
+        const form = modal.querySelector("[data-group-edit-form]");
+        const nameInput = form?.querySelector('input[name="name"]');
+        const privacySelect = form?.querySelector('select[name="privacy"]');
+        const descInput = form?.querySelector('textarea[name="description"]');
+        const avatarInput = form?.querySelector('input[name="avatarFile"]');
+        const coverInput = form?.querySelector('input[name="coverFile"]');
+        const msgBox = modal.querySelector("[data-group-edit-msg]");
+
+        const closeModal = () => {
+            modal.classList.add("hidden");
+            modal.style.display = "none";
+            editingGroup = null;
+            tempAvatar = "";
+            tempCover = "";
+            setMessage(msgBox, "");
+        };
+
+        modal.addEventListener("click", e => {
+            if (e.target === modal || e.target.closest("[data-close-group-edit]")) {
+                closeModal();
+            }
+        });
+
+        avatarInput?.addEventListener("change", () => {
+            const file = avatarInput.files?.[0];
+            if (!file) return;
+            readImageDataURL(
+                file,
+                10 * 1024 * 1024,
+                url => {
+                    tempAvatar = url;
+                    setMessage(msgBox, "Đã chọn ảnh đại diện nhóm.");
+                },
+                err => {
+                    avatarInput.value = "";
+                    setMessage(msgBox, err);
+                }
+            );
+        });
+
+        coverInput?.addEventListener("change", () => {
+            const file = coverInput.files?.[0];
+            if (!file) return;
+            readImageDataURL(
+                file,
+                10 * 1024 * 1024,
+                url => {
+                    tempCover = url;
+                    setMessage(msgBox, "Đã chọn ảnh bìa nhóm.");
+                },
+                err => {
+                    coverInput.value = "";
+                    setMessage(msgBox, err);
+                }
+            );
+        });
+
+        form?.addEventListener("submit", async e => {
+            e.preventDefault();
+            if (!editingGroup?.id) return;
+
+            const name = String(nameInput?.value || "").trim();
+            const privacy = String(privacySelect?.value || "public");
+            const description = String(descInput?.value || "").trim();
+            const submitBtn = form.querySelector('button[type="submit"]');
+
+            if (name.length < 2) {
+                setMessage(msgBox, "Tên nhóm phải có ít nhất 2 ký tự.");
+                return;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.textContent = "Đang lưu...";
+            }
+            setMessage(msgBox, "");
+
+            try {
+                const payload = { name, privacy, description };
+                if (tempAvatar) payload.avatar = tempAvatar;
+                if (tempCover) payload.cover = tempCover;
+
+                let res;
+                try {
+                    res = await requestJSON(`/api/groups/${encodeURIComponent(editingGroup.id)}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                } catch {
+                    res = await requestJSON(`/api/groups/${encodeURIComponent(editingGroup.id)}/update`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+                }
+
+                if (res?.group) {
+                    const patch = g => String(g.id) === String(res.group.id) ? { ...g, ...res.group } : g;
+                    allGroups = allGroups.map(patch);
+                    myGroups = myGroups.map(patch);
+                    renderGroupsLists();
+                    if (activeGroup && String(activeGroup.id) === String(res.group.id)) {
+                        activeGroup = { ...activeGroup, ...res.group };
+                        renderGroupDetailView(activeGroup, activeGroupMembers);
+                    }
+                }
+
+                closeModal();
+                showToast("Đã cập nhật hồ sơ nhóm!", "success");
+            } catch (error) {
+                setMessage(msgBox, error.message || "Không thể cập nhật hồ sơ nhóm.");
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = "Lưu thay đổi";
+                }
+            }
+        });
+
+        modal.openWithGroup = group => {
+            editingGroup = group;
+            tempAvatar = "";
+            tempCover = "";
+            if (nameInput) nameInput.value = group.name || "";
+            if (privacySelect) privacySelect.value = group.privacy || "public";
+            if (descInput) descInput.value = group.description || "";
+            if (avatarInput) avatarInput.value = "";
+            if (coverInput) coverInput.value = "";
+            setMessage(msgBox, "");
+            modal.classList.remove("hidden");
+            modal.style.display = "flex";
+        };
+
+        document.body.appendChild(modal);
+        editGroupModalEl = modal;
+        return modal;
+    }
+
     createGroupButton?.addEventListener("click", () => {
         if (!currentUser) {
-            alert("Bạn cần đăng nhập trước.");
+            showToast("Bạn cần đăng nhập trước.", "error");
             return;
         }
         ensureCreateGroupModal().openModal();
@@ -1654,9 +3043,9 @@ document.addEventListener("DOMContentLoaded", () => {
             const mine = isCurrentUser(msg.username);
             return `
                 <div style="display:flex;gap:8px;align-items:flex-start;justify-content:${mine ? "flex-end" : "flex-start"};margin-bottom:8px;">
-                    ${!mine ? `<div style="width:28px;height:28px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;">${renderAvatar(msg.avatar, msg.username)}</div>` : ""}
+                    ${!mine ? `<div data-profile-username="${escapeHTML(msg.username)}" title="Xem hồ sơ ${escapeHTML(msg.username)}" style="width:28px;height:28px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;cursor:pointer;">${renderAvatar(msg.avatar, msg.username)}</div>` : ""}
                     <div style="max-width:78%;padding:8px 11px;border-radius:10px;background:${mine ? "#5865f2" : "rgba(255,255,255,.08)"};color:#fff;">
-                        <div style="font-size:11px;opacity:.8;margin-bottom:2px;">${escapeHTML(msg.username)} · ${escapeHTML(formatTime(msg.time))}</div>
+                        <div data-profile-username="${escapeHTML(msg.username)}" style="font-size:11px;opacity:.85;margin-bottom:2px;cursor:pointer;">${escapeHTML(msg.username)} · ${escapeHTML(formatTime(msg.time))}</div>
                         ${msg.text ? `<div style="font-size:13px;white-space:pre-wrap;word-break:break-word;">${escapeHTML(msg.text)}</div>` : ""}
                         ${msg.image ? `<img src="${escapeHTML(msg.image)}" alt="Ảnh nhóm" style="max-width:220px;border-radius:8px;margin-top:6px;display:block;">` : ""}
                     </div>
@@ -1665,6 +3054,34 @@ document.addEventListener("DOMContentLoaded", () => {
         }).join("");
 
         listEl.scrollTop = listEl.scrollHeight;
+    }
+
+    async function updateMemberGroupRole(groupId, targetUsername, newRole) {
+        if (!groupId || !targetUsername || !newRole) return;
+        try {
+            const res = await requestJSON(
+                `/api/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(targetUsername)}/role`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ role: newRole })
+                }
+            );
+            activeGroupMembers = activeGroupMembers.map(m =>
+                normalize(m.username) === normalize(targetUsername)
+                    ? { ...m, role: res?.role || newRole }
+                    : m
+            );
+            if (activeGroup) {
+                renderGroupDetailView(activeGroup, activeGroupMembers);
+            }
+            showToast(`Đã cập nhật quyền của ${targetUsername} thành ${GROUP_ROLE_LABELS[newRole] || newRole}.`, "success");
+        } catch (err) {
+            showToast(err.message || "Không thể cấp role cho thành viên.", "error");
+            if (activeGroup) {
+                renderGroupDetailView(activeGroup, activeGroupMembers);
+            }
+        }
     }
 
     function renderGroupDetailView(group, members = []) {
@@ -1677,27 +3094,43 @@ document.addEventListener("DOMContentLoaded", () => {
             (currentUser && normalize(group.owner) === normalize(currentUser.username))
         );
 
+        const myMemberRecord = members.find(m => isCurrentUser(m.username));
+        const myRole = isOwner ? "owner" : (group.myRole || myMemberRecord?.role || "member");
+        const canEditGroup = isOwner || myRole === "admin";
+
         let actionButtons = "";
+        if (canEditGroup) {
+            actionButtons += `<button type="button" data-group-edit="${escapeHTML(group.id)}" style="padding:7px 12px;border-radius:7px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);color:inherit;font-weight:600;cursor:pointer;">✏️ Chỉnh sửa nhóm</button>`;
+        }
         if (isOwner) {
-            actionButtons = `<button type="button" data-group-delete="${escapeHTML(group.id)}" style="padding:7px 12px;border-radius:7px;border:none;background:#ef4444;color:#fff;cursor:pointer;">Xóa nhóm</button>`;
+            actionButtons += `<button type="button" data-group-delete="${escapeHTML(group.id)}" style="padding:7px 12px;border-radius:7px;border:none;background:#ef4444;color:#fff;cursor:pointer;">Xóa nhóm</button>`;
         } else if (group.isMember) {
-            actionButtons = `<button type="button" data-group-leave="${escapeHTML(group.id)}" style="padding:7px 12px;border-radius:7px;border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit;cursor:pointer;">Rời nhóm</button>`;
+            actionButtons += `<button type="button" data-group-leave="${escapeHTML(group.id)}" style="padding:7px 12px;border-radius:7px;border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit;cursor:pointer;">Rời nhóm</button>`;
         } else if (group.privacy !== "private") {
-            actionButtons = `<button type="button" data-group-join="${escapeHTML(group.id)}" style="padding:7px 12px;border-radius:7px;border:none;background:#5865f2;color:#fff;cursor:pointer;">Tham gia nhóm</button>`;
+            actionButtons += `<button type="button" data-group-join="${escapeHTML(group.id)}" style="padding:7px 12px;border-radius:7px;border:none;background:#5865f2;color:#fff;cursor:pointer;">Tham gia nhóm</button>`;
         }
 
         const avatarsStrip = renderAvatarStripHTML(group.memberAvatars || members, 12);
+        const coverStyle = group.cover && isImageAvatar(group.cover)
+            ? `height:110px;border-radius:8px;margin-bottom:10px;background:url("${group.cover.replace(/"/g, "")}") center/cover no-repeat;`
+            : "";
 
         if (socialGroupHeader) {
             socialGroupHeader.innerHTML = `
                 <div style="border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:14px;margin-top:14px;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
-                        <strong>${escapeHTML(group.name)}</strong>
+                    ${coverStyle ? `<div style="${coverStyle}"></div>` : ""}
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;">
+                        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                            <div style="width:44px;height:44px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;">
+                                ${renderAvatar(group.avatar, group.name)}
+                            </div>
+                            <strong style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(group.name)}</strong>
+                        </div>
                         <button type="button" data-close-group-detail style="padding:5px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;cursor:pointer;">Đóng</button>
                     </div>
                     <p style="margin:0 0 10px;opacity:.85;">${escapeHTML(group.description || "Chưa có mô tả.")}</p>
                     <small style="display:block;opacity:.75;margin-bottom:8px;">
-                        Chủ nhóm: ${escapeHTML(group.owner || "—")} · ${group.privacy === "private" ? "Riêng tư" : "Công khai"} · ${Number(group.memberCount || 0)} thành viên
+                        Chủ nhóm: <span data-profile-username="${escapeHTML(group.owner || "")}" style="cursor:pointer;text-decoration:underline;">${escapeHTML(group.owner || "—")}</span> · ${group.privacy === "private" ? "Riêng tư" : "Công khai"} · ${Number(group.memberCount || members.length || 0)} thành viên
                     </small>
                     ${avatarsStrip ? `<div style="margin-bottom:10px;">${avatarsStrip}</div>` : ""}
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">${actionButtons}</div>
@@ -1707,16 +3140,37 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (socialGroupMembers) {
             const rows = members.length
-                ? members.map(m => `
-                    <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08);">
-                        <span style="display:inline-flex;align-items:center;gap:8px;">
-                            <span style="width:26px;height:26px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);">${renderAvatar(m.avatar, m.username)}</span>
-                            <strong>${escapeHTML(m.username)}</strong>
-                            <small style="opacity:.7;">(${escapeHTML(m.role || "member")})</small>
-                        </span>
-                        <small style="opacity:.75;">${m.online ? "Đang hoạt động" : "Offline"}</small>
-                    </div>
-                `).join("")
+                ? members.map(m => {
+                    const roleKey = m.role || "member";
+                    const roleLabel = GROUP_ROLE_LABELS[roleKey] || roleKey;
+                    const isMemberOwner = roleKey === "owner" || normalize(m.username) === normalize(group.owner);
+                    const canAssignRole =
+                        !isMemberOwner &&
+                        !isCurrentUser(m.username) &&
+                        (isOwner || (myRole === "admin" && roleKey !== "admin"));
+
+                    const roleSelectorHTML = canAssignRole
+                        ? `<select data-member-role-select data-group-id="${escapeHTML(group.id)}" data-username="${escapeHTML(m.username)}" style="padding:4px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:var(--panel, #1e1f22);color:inherit;font-size:12px;cursor:pointer;">
+                            <option value="member" ${roleKey === "member" ? "selected" : ""}>Thành viên</option>
+                            <option value="moderator" ${roleKey === "moderator" ? "selected" : ""}>Kiểm duyệt viên</option>
+                            ${isOwner ? `<option value="admin" ${roleKey === "admin" ? "selected" : ""}>Quản trị viên</option>` : ""}
+                        </select>`
+                        : "";
+
+                    return `
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap;">
+                            <span style="display:inline-flex;align-items:center;gap:8px;">
+                                <span data-profile-username="${escapeHTML(m.username)}" title="Xem hồ sơ ${escapeHTML(m.username)}" style="width:28px;height:28px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);cursor:pointer;">${renderAvatar(m.avatar, m.username)}</span>
+                                <strong data-profile-username="${escapeHTML(m.username)}" style="cursor:pointer;">${escapeHTML(m.username)}</strong>
+                                <span style="font-size:11px;padding:2px 7px;border-radius:999px;background:${isMemberOwner ? "rgba(250,204,21,.2)" : roleKey === "admin" ? "rgba(88,101,242,.25)" : "rgba(255,255,255,.08)"};color:${isMemberOwner ? "#facc15" : "inherit"};">${escapeHTML(roleLabel)}</span>
+                            </span>
+                            <div style="display:flex;align-items:center;gap:8px;">
+                                ${roleSelectorHTML}
+                                <small style="opacity:.75;">${m.online ? "● Online" : "Offline"}</small>
+                            </div>
+                        </div>
+                    `;
+                }).join("")
                 : `<div style="opacity:.7;">Chưa có thành viên.</div>`;
 
             socialGroupMembers.innerHTML = `
@@ -1725,6 +3179,12 @@ document.addEventListener("DOMContentLoaded", () => {
                     ${rows}
                 </div>
             `;
+
+            socialGroupMembers.querySelectorAll("[data-member-role-select]").forEach(sel => {
+                sel.addEventListener("change", () => {
+                    updateMemberGroupRole(sel.dataset.groupId, sel.dataset.username, sel.value);
+                });
+            });
         }
 
         if (socialGroupPosts) {
@@ -1819,7 +3279,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             }
         } catch (error) {
-            alert(error.message || "Không thể mở chi tiết nhóm.");
+            showToast(error.message || "Không thể mở chi tiết nhóm.", "error");
         }
     }
 
@@ -1833,8 +3293,9 @@ document.addEventListener("DOMContentLoaded", () => {
             if (activeGroup && String(activeGroup.id) === String(groupId)) {
                 await openGroupDetail(groupId);
             }
+            showToast("Đã tham gia nhóm.", "success");
         } catch (error) {
-            alert(error.message || "Không thể tham gia nhóm.");
+            showToast(error.message || "Không thể tham gia nhóm.", "error");
         }
     }
 
@@ -1848,8 +3309,9 @@ document.addEventListener("DOMContentLoaded", () => {
             if (activeGroup && String(activeGroup.id) === String(groupId)) {
                 await openGroupDetail(groupId);
             }
+            showToast("Đã rời nhóm.", "info");
         } catch (error) {
-            alert(error.message || "Không thể rời nhóm.");
+            showToast(error.message || "Không thể rời nhóm.", "error");
         }
     }
 
@@ -1867,8 +3329,9 @@ document.addEventListener("DOMContentLoaded", () => {
             if (activeGroup && String(activeGroup.id) === String(groupId)) {
                 closeGroupDetailPanel();
             }
+            showToast("Đã xóa nhóm.", "info");
         } catch (error) {
-            alert(error.message || "Không thể xóa nhóm.");
+            showToast(error.message || "Không thể xóa nhóm.", "error");
         }
     }
 
@@ -1876,6 +3339,20 @@ document.addEventListener("DOMContentLoaded", () => {
         if (event.target.closest("[data-close-group-detail]")) {
             event.preventDefault();
             closeGroupDetailPanel();
+            return;
+        }
+
+        const editTrigger = event.target.closest("[data-group-edit]");
+        if (editTrigger) {
+            event.preventDefault();
+            const gid = editTrigger.dataset.groupEdit;
+            const targetGroup =
+                (activeGroup && String(activeGroup.id) === String(gid) ? activeGroup : null) ||
+                myGroups.find(g => String(g.id) === String(gid)) ||
+                allGroups.find(g => String(g.id) === String(gid));
+            if (targetGroup) {
+                ensureEditGroupModal().openWithGroup(targetGroup);
+            }
             return;
         }
 
@@ -2236,6 +3713,7 @@ document.addEventListener("DOMContentLoaded", () => {
             loadSocialFeed();
             loadStories();
             loadGroupsData();
+            refreshProfileFromServer();
 
             if (currentChatUser) requestHistory();
         });
@@ -2259,7 +3737,7 @@ document.addEventListener("DOMContentLoaded", () => {
             updateCurrentUserUI();
         });
 
-        /* SOCIAL & STORY EVENTS */
+        /* SOCIAL, REACTION, COMMENT, REPOST & STORY EVENTS */
 
         socket.on("new_post", post => {
             if (!post || !post.id) return;
@@ -2284,9 +3762,98 @@ document.addEventListener("DOMContentLoaded", () => {
             socialPosts = socialPosts.filter(
                 post => String(post.id) !== String(data.id)
             );
+            profileReposts = profileReposts.filter(
+                post => String(post.id) !== String(data.id)
+            );
+            profileLikedVideos = profileLikedVideos.filter(
+                post => String(post.id) !== String(data.id)
+            );
 
             renderSocialFeed();
             renderOwnProfilePosts();
+        });
+
+        socket.on("post_reacted", data => {
+            if (!data?.postId) return;
+            applyPostReactionUpdate(data, false);
+        });
+
+        socket.on("post_commented", comment => {
+            if (!comment?.postId || !comment?.id) return;
+            const postId = String(comment.postId);
+
+            const attachComment = post => {
+                if (String(post.id) !== postId) return post;
+                const existing = Array.isArray(post.comments) ? post.comments : [];
+                if (existing.some(c => String(c.id) === String(comment.id))) return post;
+                return {
+                    ...post,
+                    comments: [
+                        ...existing,
+                        {
+                            ...comment,
+                            mine: isCurrentUser(comment.username)
+                        }
+                    ]
+                };
+            };
+
+            socialPosts = socialPosts.map(attachComment);
+            profileReposts = profileReposts.map(attachComment);
+            profileLikedVideos = profileLikedVideos.map(attachComment);
+
+            document.querySelectorAll(`.social-post-card[data-post-id="${CSS.escape(postId)}"]`).forEach(card => {
+                const updatedPost = socialPosts.find(p => String(p.id) === postId);
+                if (!updatedPost) return;
+                const listEl = card.querySelector("[data-comments-list]");
+                if (listEl) renderCommentsTree(updatedPost, listEl);
+                const countEl = card.querySelector("[data-comment-count]");
+                if (countEl) countEl.textContent = `${updatedPost.comments.length} bình luận`;
+            });
+        });
+
+        socket.on("post_comment_deleted", data => {
+            if (!data?.postId || !data?.commentId) return;
+            const postId = String(data.postId);
+            const commentId = String(data.commentId);
+
+            const removeComment = post => {
+                if (String(post.id) !== postId) return post;
+                return {
+                    ...post,
+                    comments: (post.comments || []).filter(c => String(c.id) !== commentId)
+                };
+            };
+
+            socialPosts = socialPosts.map(removeComment);
+            profileReposts = profileReposts.map(removeComment);
+            profileLikedVideos = profileLikedVideos.map(removeComment);
+
+            document.querySelectorAll(`.social-post-card[data-post-id="${CSS.escape(postId)}"]`).forEach(card => {
+                const updatedPost = socialPosts.find(p => String(p.id) === postId);
+                if (!updatedPost) return;
+                const listEl = card.querySelector("[data-comments-list]");
+                if (listEl) renderCommentsTree(updatedPost, listEl);
+                const countEl = card.querySelector("[data-comment-count]");
+                if (countEl) countEl.textContent = `${updatedPost.comments.length} bình luận`;
+            });
+        });
+
+        socket.on("post_reposted", data => {
+            if (!data?.postId) return;
+            const postId = String(data.postId);
+            const count = Number(data.repostsCount);
+            if (!Number.isFinite(count)) return;
+
+            const patch = p => String(p.id) === postId ? { ...p, repostsCount: count } : p;
+            socialPosts = socialPosts.map(patch);
+            profileReposts = profileReposts.map(patch);
+            profileLikedVideos = profileLikedVideos.map(patch);
+
+            document.querySelectorAll(`.social-post-card[data-post-id="${CSS.escape(postId)}"]`).forEach(card => {
+                const countEl = card.querySelector("[data-repost-count]");
+                if (countEl) countEl.textContent = `${count} đăng lại`;
+            });
         });
 
         socket.on("new_story", story => {
@@ -2347,6 +3914,34 @@ document.addEventListener("DOMContentLoaded", () => {
                 myGroups.unshift(group);
             }
             renderGroupsLists();
+        });
+
+        socket.on("group_updated", group => {
+            if (!group || !group.id) return;
+            const patch = g => String(g.id) === String(group.id) ? { ...g, ...group } : g;
+            allGroups = allGroups.map(patch);
+            myGroups = myGroups.map(patch);
+            renderGroupsLists();
+
+            if (activeGroup && String(activeGroup.id) === String(group.id)) {
+                activeGroup = { ...activeGroup, ...group };
+                renderGroupDetailView(activeGroup, activeGroupMembers);
+            }
+        });
+
+        socket.on("group_member_role_updated", data => {
+            if (!data?.groupId || !data?.username) return;
+            if (activeGroup && String(activeGroup.id) === String(data.groupId)) {
+                activeGroupMembers = activeGroupMembers.map(m =>
+                    normalize(m.username) === normalize(data.username)
+                        ? { ...m, role: data.role }
+                        : m
+                );
+                if (isCurrentUser(data.username)) {
+                    activeGroup.myRole = data.role;
+                }
+                renderGroupDetailView(activeGroup, activeGroupMembers);
+            }
         });
 
         socket.on("group_member_joined", data => {
@@ -2507,7 +4102,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         socket.on("message_error", data => {
-            alert(data?.error || "Không thể gửi tin nhắn.");
+            showToast(data?.error || "Không thể gửi tin nhắn.", "error");
         });
 
         /* TYPING */
@@ -2553,9 +4148,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
         /* FRIEND REQUEST */
 
-        socket.on("friend_request", () => {
+        socket.on("friend_request", data => {
             loadFriendRequests();
             playMessageSound();
+            if (data?.username) {
+                showToast(`${data.username} đã gửi lời mời kết bạn!`, "info");
+            }
         });
 
         socket.on("friend_request_sent", data => {
@@ -2660,7 +4258,7 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         socket.on("avatar_error", data => {
-            alert(data?.error || "Không thể đổi avatar.");
+            showToast(data?.error || "Không thể đổi avatar.", "error");
         });
     }
 
@@ -2732,15 +4330,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
             row.innerHTML = `
                 <div style="display:flex;gap:10px;align-items:center;">
-                    <div style="width:36px;height:36px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);">
+                    <div data-profile-username="${escapeHTML(user.username)}" title="Xem hồ sơ ${escapeHTML(user.username)}" style="width:36px;height:36px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);cursor:pointer;">
                         ${renderAvatar(user.avatar, user.username)}
                     </div>
                     <div>
-                        <strong>${escapeHTML(user.username)}</strong>
+                        <strong data-profile-username="${escapeHTML(user.username)}" style="cursor:pointer;">${escapeHTML(user.username)}</strong>
                         <small style="display:block;opacity:.75;">${user.online ? "Đang hoạt động" : "Offline"}</small>
                     </div>
                 </div>
-                <button type="button" data-chat-with="${escapeHTML(user.username)}" style="padding:6px 12px;border-radius:7px;border:none;background:#5865f2;color:#fff;cursor:pointer;">Nhắn tin</button>
+                <div style="display:flex;gap:6px;">
+                    <button type="button" data-profile-username="${escapeHTML(user.username)}" style="padding:6px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.2);background:transparent;color:inherit;cursor:pointer;">Hồ sơ</button>
+                    <button type="button" data-chat-with="${escapeHTML(user.username)}" style="padding:6px 12px;border-radius:7px;border:none;background:#5865f2;color:#fff;cursor:pointer;">Nhắn tin</button>
+                </div>
             `;
 
             row.querySelector("[data-chat-with]")?.addEventListener("click", () => {
@@ -2778,11 +4379,11 @@ document.addEventListener("DOMContentLoaded", () => {
             searchedProfile.innerHTML = `
                 <div style="display:flex;justify-content:space-between;align-items:center;padding:12px;border:1px solid rgba(255,255,255,.14);border-radius:10px;margin-top:10px;">
                     <div style="display:flex;gap:10px;align-items:center;">
-                        <div style="width:42px;height:42px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);">
+                        <div data-profile-username="${escapeHTML(u.username)}" style="width:42px;height:42px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);cursor:pointer;">
                             ${renderAvatar(u.avatar, u.username)}
                         </div>
                         <div>
-                            <strong>${escapeHTML(u.username)}</strong>
+                            <strong data-profile-username="${escapeHTML(u.username)}" style="cursor:pointer;">${escapeHTML(u.username)}</strong>
                             <small style="display:block;opacity:.75;">${escapeHTML(u.bio || (u.online ? "Đang hoạt động" : "Offline"))}</small>
                         </div>
                     </div>
@@ -2798,9 +4399,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 openChat(u);
             });
 
-            searchedProfile.querySelector("[data-search-add]")?.addEventListener("click", btn => {
+            searchedProfile.querySelector("[data-search-add]")?.addEventListener("click", e => {
+                const btn = e.currentTarget;
                 if (!socket?.connected) {
-                    alert("Chưa kết nối máy chủ.");
+                    showToast("Chưa kết nối máy chủ.", "error");
                     return;
                 }
                 btn.disabled = true;
@@ -2828,7 +4430,7 @@ document.addEventListener("DOMContentLoaded", () => {
         button.dataset.user = user.username;
 
         button.innerHTML = `
-            <span class="dm-avatar">
+            <span class="dm-avatar" data-profile-username="${escapeHTML(user.username)}" title="Xem hồ sơ ${escapeHTML(user.username)}">
                 ${renderAvatar(user.avatar, user.username)}
                 <i class="presence ${user.online ? "online" : ""}"></i>
             </span>
@@ -2839,7 +4441,8 @@ document.addEventListener("DOMContentLoaded", () => {
             </span>
         `;
 
-        button.addEventListener("click", () => {
+        button.addEventListener("click", e => {
+            if (e.target.closest("[data-profile-username]")) return;
             openChat(user);
             setMobileMenu(false);
         });
@@ -2882,7 +4485,7 @@ document.addEventListener("DOMContentLoaded", () => {
             const from = request.fromUsername || request.from || "User";
 
             item.innerHTML = `
-                <div class="friend-request-info">
+                <div class="friend-request-info" data-profile-username="${escapeHTML(from)}" style="cursor:pointer;">
                     <strong>${escapeHTML(from)}</strong>
                     <small>Muốn kết bạn</small>
                 </div>
@@ -2966,7 +4569,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     /* =====================================================
-       CHAT HEADER
+       CHAT HEADER & PROFILE PANEL
     ===================================================== */
 
     function updateChatHeader() {
@@ -2983,12 +4586,12 @@ document.addEventListener("DOMContentLoaded", () => {
                 : "Offline";
         }
 
-        setAvatarElement(chatUserAvatar, avatar, username);
+        if (chatUserAvatar) {
+            chatUserAvatar.dataset.profileUsername = username;
+            chatUserAvatar.style.cursor = "pointer";
+            setAvatarElement(chatUserAvatar, avatar, username);
+        }
     }
-
-    /* =====================================================
-       PROFILE
-    ===================================================== */
 
     function updateProfile() {
         if (!currentChatUser) return;
@@ -3004,7 +4607,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 : "Offline";
         }
 
-        setAvatarElement(privateAvatar, avatar, username);
+        if (privateAvatar) {
+            privateAvatar.dataset.profileUsername = username;
+            privateAvatar.style.cursor = "pointer";
+            setAvatarElement(privateAvatar, avatar, username);
+        }
     }
 
     /* =====================================================
@@ -3122,6 +4729,16 @@ document.addEventListener("DOMContentLoaded", () => {
             `;
         }
 
+        let sharedPostHTML = "";
+        if (message.sharedPost && typeof message.sharedPost === "object") {
+            sharedPostHTML = `
+                <div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:rgba(0,0,0,.28);border-left:3px solid #5865f2;font-size:12px;">
+                    <div style="font-weight:700;margin-bottom:2px;">Bài viết của @${escapeHTML(message.sharedPost.username || "User")}</div>
+                    ${message.sharedPost.content ? `<div style="opacity:.9;">${escapeHTML(message.sharedPost.content)}</div>` : ""}
+                </div>
+            `;
+        }
+
         let bubbleHTML = "";
 
         if (text) {
@@ -3133,7 +4750,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         const avatarHTML = `
-            <div class="message-avatar" data-avatar-user="${escapeHTML(username)}">
+            <div class="message-avatar" data-avatar-user="${escapeHTML(username)}" data-profile-username="${escapeHTML(username)}" title="Xem hồ sơ ${escapeHTML(username)}" style="cursor:pointer;">
                 ${renderAvatar(avatar, username)}
             </div>
         `;
@@ -3142,6 +4759,7 @@ document.addEventListener("DOMContentLoaded", () => {
             <div class="message-content">
                 ${replyHTML}
                 ${bubbleHTML}
+                ${sharedPostHTML}
                 ${imageHTML}
                 <div class="message-time">${escapeHTML(time)}</div>
             </div>
@@ -3172,7 +4790,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function sendMessage() {
         if (!socket?.connected) {
-            alert("Chưa kết nối máy chủ.");
+            showToast("Chưa kết nối máy chủ.", "error");
             return;
         }
 
@@ -3224,13 +4842,13 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!currentUser || !currentChatUser) return;
 
         if (!socket?.connected) {
-            alert("Chưa kết nối máy chủ.");
+            showToast("Chưa kết nối máy chủ.", "error");
             return;
         }
 
         readImageDataURL(
             file,
-            7 * 1024 * 1024,
+            10 * 1024 * 1024,
             image => {
                 socket.emit("private_message", {
                     id: createClientID(),
@@ -3249,7 +4867,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 cancelReplyAction();
             },
-            err => alert(err)
+            err => showToast(err, "error")
         );
     }
 
@@ -3468,7 +5086,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     imageButton?.addEventListener("click", () => {
         if (!currentChatUser) {
-            alert("Hãy chọn một người trước.");
+            showToast("Hãy chọn một người trước.", "info");
             return;
         }
 
@@ -3587,13 +5205,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
         readImageDataURL(
             file,
-            7 * 1024 * 1024,
+            10 * 1024 * 1024,
             avatar => {
                 currentUser.avatar = avatar;
                 updateCurrentUserUI();
                 updateAvatar(avatar);
             },
-            err => alert(err)
+            err => showToast(err, "error")
         );
 
         avatarUpload.value = "";
@@ -3601,7 +5219,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function updateAvatar(avatar) {
         if (!socket?.connected) {
-            alert("Chưa kết nối máy chủ.");
+            showToast("Chưa kết nối máy chủ.", "error");
             return;
         }
 
@@ -3728,7 +5346,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     if (data?.user) openChat(data.user);
 
                 } catch {
-                    alert(`Không tìm thấy tài khoản "${username}".`);
+                    showToast(`Không tìm thấy tài khoản "${username}".`, "error");
                 }
             });
         });
@@ -3747,11 +5365,21 @@ document.addEventListener("DOMContentLoaded", () => {
             if (storyViewerModalEl) {
                 storyViewerModalEl.style.display = "none";
             }
+            if (userProfileModalEl) {
+                userProfileModalEl.style.display = "none";
+            }
+            if (sharePostModalEl) {
+                sharePostModalEl.style.display = "none";
+            }
             document.getElementById("m4CreateStoryModal")?.remove();
 
             if (createGroupModalEl) {
                 createGroupModalEl.classList.add("hidden");
                 createGroupModalEl.style.display = "none";
+            }
+            if (editGroupModalEl) {
+                editGroupModalEl.classList.add("hidden");
+                editGroupModalEl.style.display = "none";
             }
             if (editProfileModalEl) {
                 editProfileModalEl.classList.add("hidden");
@@ -3808,6 +5436,7 @@ document.addEventListener("DOMContentLoaded", () => {
         await loadSocialFeed();
         await loadStories();
         await loadGroupsData();
+        await refreshProfileFromServer();
 
         if (!isMobile()) {
             removeClass(bodyElement(), "mobile-chat-open");
