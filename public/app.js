@@ -369,6 +369,62 @@ document.addEventListener("DOMContentLoaded", () => {
     injectProfileFeedSyncStyles();
 
     /* =====================================================
+       VERIFIED BADGE (TÍCH XANH) HELPERS
+    ===================================================== */
+
+    const verifiedUsersMap = new Map();
+
+    function setUserVerifiedState(username, verified) {
+        const key = normalize(username);
+        if (!key || typeof verified !== "boolean") return;
+        verifiedUsersMap.set(key, verified);
+    }
+
+    function isUserVerified(username, explicitFlag = undefined) {
+        if (typeof explicitFlag === "boolean") {
+            setUserVerifiedState(username, explicitFlag);
+            return explicitFlag;
+        }
+        const key = normalize(username);
+        return key ? Boolean(verifiedUsersMap.get(key)) : false;
+    }
+
+    function getVerifiedBadgeHTML(username, explicitFlag = undefined) {
+        if (!isUserVerified(username, explicitFlag)) return "";
+        return `
+            <svg class="m4-verified-badge" viewBox="0 0 24 24" aria-label="Đã xác minh" title="Tài khoản đã xác minh" style="width:15px;height:15px;min-width:15px;vertical-align:-2px;margin-left:4px;display:inline-block;flex-shrink:0;">
+                <circle cx="12" cy="12" r="10" fill="#1d9bf0"></circle>
+                <path d="M9.2 12.4l1.9 1.9 4.2-4.4" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+        `;
+    }
+
+    function renderUsernameWithBadge(username, explicitFlag = undefined) {
+        const safeName = escapeHTML(username || "User");
+        return `${safeName}${getVerifiedBadgeHTML(username, explicitFlag)}`;
+    }
+
+    function refreshAllVisibleVerifiedBadges() {
+        if (currentUser) {
+            updateCurrentUserUI();
+        }
+        if (currentChatUser) {
+            updateChatHeader();
+            updateProfile();
+        }
+        renderFriends();
+        renderSocialFriendsList();
+        renderFriendRequests();
+        renderSocialFeed();
+        renderOwnProfilePosts();
+        renderStoriesBar();
+        renderGroupsLists();
+        if (activeGroup) {
+            renderGroupDetailView(activeGroup, activeGroupMembers);
+        }
+    }
+
+    /* =====================================================
        HELPERS
     ===================================================== */
 
@@ -615,7 +671,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const tabsEl = modal.querySelector("[data-up-tabs]");
         const postsEl = modal.querySelector("[data-up-posts]");
 
-        if (usernameEl) usernameEl.textContent = clean;
+        if (usernameEl) usernameEl.innerHTML = renderUsernameWithBadge(clean);
         if (bioEl) bioEl.textContent = "Đang tải hồ sơ...";
         if (actionsEl) actionsEl.innerHTML = "";
         if (tabsEl) tabsEl.innerHTML = "";
@@ -640,8 +696,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             }
 
+            if (typeof p.verified === "boolean") {
+                setUserVerifiedState(p.username, p.verified);
+            }
             if (avatarEl) avatarEl.innerHTML = renderAvatar(p.avatar, p.username);
-            if (usernameEl) usernameEl.textContent = p.username;
+            if (usernameEl) usernameEl.innerHTML = renderUsernameWithBadge(p.username, p.verified);
             if (statusEl) {
                 statusEl.textContent = p.online ? "● Đang hoạt động" : "Offline";
                 statusEl.style.color = p.online ? "#4ade80" : "#9ca3af";
@@ -838,7 +897,8 @@ document.addEventListener("DOMContentLoaded", () => {
             ),
             bio: String(currentUser.bio || ""),
             cover: String(currentUser.cover || ""),
-            friendCount
+            friendCount,
+            verified: Boolean(currentUser.verified)
         };
 
         window.M4Auth = Object.freeze(socialUser);
@@ -850,7 +910,10 @@ document.addEventListener("DOMContentLoaded", () => {
         );
 
         if (socialSidebarName) {
-            socialSidebarName.textContent = socialUser.username;
+            socialSidebarName.innerHTML = renderUsernameWithBadge(
+                socialUser.username,
+                currentUser.verified
+            );
         }
 
         if (socialSidebarAvatar) {
@@ -865,7 +928,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const socialAvatar = $("socialMyAvatar");
 
         if (socialName) {
-            socialName.textContent = socialUser.username;
+            socialName.innerHTML = renderUsernameWithBadge(
+                socialUser.username,
+                currentUser.verified
+            );
         }
 
         if (socialUsername) {
@@ -881,7 +947,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
         document.querySelectorAll("[data-m4-social-username]")
             .forEach(element => {
-                element.textContent = socialUser.username;
+                element.innerHTML = renderUsernameWithBadge(
+                    socialUser.username,
+                    currentUser.verified
+                );
             });
 
         document.querySelectorAll("[data-m4-social-avatar]")
@@ -928,7 +997,10 @@ document.addEventListener("DOMContentLoaded", () => {
         );
 
         if (socialProfileName) {
-            socialProfileName.textContent = currentUser.username;
+            socialProfileName.innerHTML = renderUsernameWithBadge(
+                currentUser.username,
+                currentUser.verified
+            );
         }
 
         if (socialProfileBio) {
@@ -966,8 +1038,12 @@ document.addEventListener("DOMContentLoaded", () => {
                     avatar: res.profile.avatar || currentUser.avatar,
                     bio: res.profile.bio || "",
                     cover: res.profile.cover || "",
-                    friendCount: Number(res.profile.friendCount ?? currentUser.friendCount ?? 0)
+                    friendCount: Number(res.profile.friendCount ?? currentUser.friendCount ?? 0),
+                    verified: typeof res.profile.verified === "boolean"
+                        ? res.profile.verified
+                        : Boolean(currentUser.verified)
                 };
+                setUserVerifiedState(currentUser.username, currentUser.verified);
                 profileReposts = Array.isArray(res.profile.reposts) ? res.profile.reposts : [];
                 profileLikedVideos = Array.isArray(res.profile.likedVideos) ? res.profile.likedVideos : [];
                 updateCurrentUserUI();
@@ -1328,7 +1404,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 ? escapeHTML(post.content.slice(0, 140)) + (post.content.length > 140 ? "..." : "")
                 : (post.video ? "[Video]" : "[Hình ảnh]");
             previewEl.innerHTML = `
-                <div style="font-weight:700;margin-bottom:3px;">@${escapeHTML(post.username)}</div>
+                <div style="font-weight:700;margin-bottom:3px;">@${renderUsernameWithBadge(post.username, post.verified)}</div>
                 <div style="opacity:.85;">${snippet}</div>
             `;
         }
@@ -1622,8 +1698,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const buildSingleCommentHTML = (c, isReply = false) => {
             const canDel = Boolean(c.mine || isCurrentUser(c.username));
+            if (typeof c.verified === "boolean") {
+                setUserVerifiedState(c.username, c.verified);
+            }
             const replyTag = c.replyToUsername
-                ? `<span style="color:#818cf8;font-weight:600;margin-right:4px;">@${escapeHTML(c.replyToUsername)}</span>`
+                ? `<span style="color:#818cf8;font-weight:600;margin-right:4px;">@${renderUsernameWithBadge(c.replyToUsername, c.replyToVerified)}</span>`
                 : "";
 
             return `
@@ -1639,8 +1718,8 @@ document.addEventListener("DOMContentLoaded", () => {
                         <div style="background:rgba(255,255,255,.06);padding:7px 10px;border-radius:10px;display:inline-block;max-width:100%;">
                             <strong
                                 data-profile-username="${escapeHTML(c.username)}"
-                                style="font-size:12px;cursor:pointer;display:block;margin-bottom:2px;"
-                            >${escapeHTML(c.username)}</strong>
+                                style="font-size:12px;cursor:pointer;display:inline-flex;align-items:center;margin-bottom:2px;"
+                            >${renderUsernameWithBadge(c.username, c.verified)}</strong>
                             <div style="font-size:13px;white-space:pre-wrap;word-break:break-word;">${replyTag}${escapeHTML(c.content)}</div>
                         </div>
                         <div style="display:flex;gap:10px;align-items:center;font-size:11px;opacity:.75;margin-top:3px;padding-left:4px;">
@@ -1709,8 +1788,11 @@ document.addEventListener("DOMContentLoaded", () => {
         authorBox.className = "social-post-author";
         authorBox.style.cssText = "display:flex;flex-direction:column;min-width:0;flex:1;";
 
+        if (typeof post.verified === "boolean") {
+            setUserVerifiedState(username, post.verified);
+        }
         const authorName = document.createElement("strong");
-        authorName.textContent = username;
+        authorName.innerHTML = renderUsernameWithBadge(username, post.verified);
         authorName.dataset.profileUsername = username;
         authorName.title = `Xem hồ sơ ${username}`;
         authorName.style.cursor = "pointer";
@@ -2417,7 +2499,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (authorEl) {
                 authorEl.dataset.profileUsername = story.username;
-                authorEl.textContent = `${story.username} · ${formatRemainingHours(story.expiresAt || (Number(story.createdAt || Date.now()) + 24 * 60 * 60 * 1000))}`;
+                authorEl.innerHTML = `${renderUsernameWithBadge(story.username, story.verified)} · ${formatRemainingHours(story.expiresAt || (Number(story.createdAt || Date.now()) + 24 * 60 * 60 * 1000))}`;
             }
 
             if (likeBtn) {
@@ -2602,7 +2684,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 <div style="width:42px;height:42px;min-width:42px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;">
                     ${renderAvatar(story.avatar, story.username)}
                 </div>
-                <strong style="font-size:12px;max-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(story.username)}</strong>
+                <strong style="font-size:12px;max-width:96px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:inline-flex;align-items:center;justify-content:center;">${renderUsernameWithBadge(story.username, story.verified)}</strong>
                 <small style="font-size:10px;opacity:.75;">${story.video ? "Video" : story.image ? "Ảnh" : "Chữ"}</small>
             `;
 
@@ -3101,7 +3183,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 <div style="min-width:0;">
                     <div style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(group.name)}</div>
                     <small style="opacity:.75;display:block;">
-                        ${group.privacy === "private" ? "Riêng tư" : "Công khai"} · ${Number(group.memberCount || 0)} thành viên · Chủ: ${escapeHTML(group.owner || "")}
+                        ${group.privacy === "private" ? "Riêng tư" : "Công khai"} · ${Number(group.memberCount || 0)} thành viên · Chủ: ${renderUsernameWithBadge(group.owner || "", group.ownerVerified)}
                     </small>
                     ${avatarsStrip ? `<div style="margin-top:4px;">${avatarsStrip}</div>` : ""}
                 </div>
@@ -3159,7 +3241,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 <div style="display:flex;gap:8px;align-items:flex-start;justify-content:${mine ? "flex-end" : "flex-start"};margin-bottom:8px;">
                     ${!mine ? `<div data-profile-username="${escapeHTML(msg.username)}" title="Xem hồ sơ ${escapeHTML(msg.username)}" style="width:28px;height:28px;min-width:28px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:rgba(88,101,242,.25);flex-shrink:0;cursor:pointer;">${renderAvatar(msg.avatar, msg.username)}</div>` : ""}
                     <div style="max-width:78%;padding:8px 11px;border-radius:10px;background:${mine ? "#5865f2" : "rgba(255,255,255,.08)"};color:#fff;">
-                        <div data-profile-username="${escapeHTML(msg.username)}" style="font-size:11px;opacity:.85;margin-bottom:2px;cursor:pointer;">${escapeHTML(msg.username)} · ${escapeHTML(formatTime(msg.time))}</div>
+                        <div data-profile-username="${escapeHTML(msg.username)}" style="font-size:11px;opacity:.85;margin-bottom:2px;cursor:pointer;">${renderUsernameWithBadge(msg.username, msg.verified)} · ${escapeHTML(formatTime(msg.time))}</div>
                         ${msg.text ? `<div style="font-size:13px;white-space:pre-wrap;word-break:break-word;">${escapeHTML(msg.text)}</div>` : ""}
                         ${msg.image ? `<img src="${escapeHTML(msg.image)}" alt="Ảnh nhóm" style="max-width:220px;border-radius:8px;margin-top:6px;display:block;">` : ""}
                     </div>
@@ -3244,7 +3326,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     </div>
                     <p style="margin:0 0 10px;opacity:.85;">${escapeHTML(group.description || "Chưa có mô tả.")}</p>
                     <small style="display:block;opacity:.75;margin-bottom:8px;">
-                        Chủ nhóm: <span data-profile-username="${escapeHTML(group.owner || "")}" style="cursor:pointer;text-decoration:underline;">${escapeHTML(group.owner || "—")}</span> · ${group.privacy === "private" ? "Riêng tư" : "Công khai"} · ${Number(group.memberCount || members.length || 0)} thành viên
+                        Chủ nhóm: <span data-profile-username="${escapeHTML(group.owner || "")}" style="cursor:pointer;text-decoration:underline;">${renderUsernameWithBadge(group.owner || "—", group.ownerVerified)}</span> · ${group.privacy === "private" ? "Riêng tư" : "Công khai"} · ${Number(group.memberCount || members.length || 0)} thành viên
                     </small>
                     ${avatarsStrip ? `<div style="margin-bottom:10px;">${avatarsStrip}</div>` : ""}
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">${actionButtons}</div>
@@ -3275,7 +3357,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.08);flex-wrap:wrap;">
                             <span style="display:inline-flex;align-items:center;gap:8px;">
                                 <span data-profile-username="${escapeHTML(m.username)}" title="Xem hồ sơ ${escapeHTML(m.username)}" style="width:28px;height:28px;min-width:28px;aspect-ratio:1/1;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:rgba(88,101,242,.22);flex-shrink:0;cursor:pointer;">${renderAvatar(m.avatar, m.username)}</span>
-                                <strong data-profile-username="${escapeHTML(m.username)}" style="cursor:pointer;">${escapeHTML(m.username)}</strong>
+                                <strong data-profile-username="${escapeHTML(m.username)}" style="cursor:pointer;">${renderUsernameWithBadge(m.username, m.verified)}</strong>
                                 <span style="font-size:11px;padding:2px 7px;border-radius:999px;background:${isMemberOwner ? "rgba(250,204,21,.2)" : roleKey === "admin" ? "rgba(88,101,242,.25)" : "rgba(255,255,255,.08)"};color:${isMemberOwner ? "#facc15" : "inherit"};">${escapeHTML(roleLabel)}</span>
                             </span>
                             <div style="display:flex;align-items:center;gap:8px;">
@@ -3699,8 +3781,12 @@ document.addEventListener("DOMContentLoaded", () => {
         const username = currentUser.username || "User";
         const avatar = avatarValue(currentUser);
 
-        if (usernameText) usernameText.textContent = username;
-        if (accountUsername) accountUsername.textContent = username;
+        if (usernameText) {
+            usernameText.innerHTML = renderUsernameWithBadge(username, currentUser.verified);
+        }
+        if (accountUsername) {
+            accountUsername.innerHTML = renderUsernameWithBadge(username, currentUser.verified);
+        }
 
         setAvatarElement(userAvatar, avatar, username);
         setAvatarElement(accountAvatar, avatar, username);
@@ -3762,8 +3848,10 @@ document.addEventListener("DOMContentLoaded", () => {
                 avatar: data.user.avatar || getInitial(data.user.username),
                 bio: data.user.bio || "",
                 cover: data.user.cover || "",
-                friendCount: Number(data.user.friendCount ?? 0)
+                friendCount: Number(data.user.friendCount ?? 0),
+                verified: Boolean(data.user.verified)
             };
+            setUserVerifiedState(currentUser.username, currentUser.verified);
 
             updateCurrentUserUI();
 
@@ -3847,8 +3935,71 @@ document.addEventListener("DOMContentLoaded", () => {
                 ...currentUser,
                 ...user
             };
+            if (typeof currentUser.verified === "boolean") {
+                setUserVerifiedState(currentUser.username, currentUser.verified);
+            }
 
             updateCurrentUserUI();
+        });
+
+        socket.on("user_verified", data => {
+            if (!data?.username) return;
+            const targetName = String(data.username);
+            const verified = Boolean(data.verified);
+
+            setUserVerifiedState(targetName, verified);
+
+            if (currentUser && normalize(currentUser.username) === normalize(targetName)) {
+                currentUser.verified = verified;
+            }
+
+            if (currentChatUser && normalize(currentChatUser.username) === normalize(targetName)) {
+                currentChatUser.verified = verified;
+            }
+
+            friends = friends.map(f =>
+                normalize(f.username) === normalize(targetName)
+                    ? { ...f, verified }
+                    : f
+            );
+
+            socialPosts = socialPosts.map(p => ({
+                ...p,
+                verified: normalize(p.username) === normalize(targetName) ? verified : p.verified,
+                comments: Array.isArray(p.comments)
+                    ? p.comments.map(c =>
+                        normalize(c.username) === normalize(targetName)
+                            ? { ...c, verified }
+                            : c
+                    )
+                    : []
+            }));
+
+            profileReposts = profileReposts.map(p =>
+                normalize(p.username) === normalize(targetName) ? { ...p, verified } : p
+            );
+
+            profileLikedVideos = profileLikedVideos.map(p =>
+                normalize(p.username) === normalize(targetName) ? { ...p, verified } : p
+            );
+
+            socialStories = socialStories.map(s =>
+                normalize(s.username) === normalize(targetName)
+                    ? { ...s, verified }
+                    : s
+            );
+
+            activeGroupMembers = activeGroupMembers.map(m =>
+                normalize(m.username) === normalize(targetName)
+                    ? { ...m, verified }
+                    : m
+            );
+
+            refreshAllVisibleVerifiedBadges();
+
+            if (inspectedProfileUsername && normalize(inspectedProfileUsername) === normalize(targetName)) {
+                openUserProfileModal(targetName);
+            }
         });
 
         /* SOCIAL, REACTION, COMMENT, REPOST & STORY EVENTS */
@@ -4448,7 +4599,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         ${renderAvatar(user.avatar, user.username)}
                     </div>
                     <div>
-                        <strong data-profile-username="${escapeHTML(user.username)}" style="cursor:pointer;">${escapeHTML(user.username)}</strong>
+                        <strong data-profile-username="${escapeHTML(user.username)}" style="cursor:pointer;">${renderUsernameWithBadge(user.username, user.verified)}</strong>
                         <small style="display:block;opacity:.75;">${user.online ? "Đang hoạt động" : "Offline"}</small>
                     </div>
                 </div>
@@ -4497,7 +4648,7 @@ document.addEventListener("DOMContentLoaded", () => {
                             ${renderAvatar(u.avatar, u.username)}
                         </div>
                         <div>
-                            <strong data-profile-username="${escapeHTML(u.username)}" style="cursor:pointer;">${escapeHTML(u.username)}</strong>
+                            <strong data-profile-username="${escapeHTML(u.username)}" style="cursor:pointer;">${renderUsernameWithBadge(u.username, u.verified)}</strong>
                             <small style="display:block;opacity:.75;">${escapeHTML(u.bio || (u.online ? "Đang hoạt động" : "Offline"))}</small>
                         </div>
                     </div>
@@ -4550,7 +4701,7 @@ document.addEventListener("DOMContentLoaded", () => {
             </span>
 
             <span class="dm-user-info">
-                <strong>${escapeHTML(user.username)}</strong>
+                <strong>${renderUsernameWithBadge(user.username, user.verified)}</strong>
                 <small>${user.online ? "Đang hoạt động" : "Offline"}</small>
             </span>
         `;
@@ -4600,7 +4751,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             item.innerHTML = `
                 <div class="friend-request-info" data-profile-username="${escapeHTML(from)}" style="cursor:pointer;">
-                    <strong>${escapeHTML(from)}</strong>
+                    <strong>${renderUsernameWithBadge(from, request.verified)}</strong>
                     <small>Muốn kết bạn</small>
                 </div>
 
@@ -4650,7 +4801,10 @@ document.addEventListener("DOMContentLoaded", () => {
         currentChatUser = {
             username: String(user.username),
             avatar: user.avatar || getInitial(user.username),
-            online: !!user.online
+            online: !!user.online,
+            verified: typeof user.verified === "boolean"
+                ? user.verified
+                : isUserVerified(user.username)
         };
 
         updateChatHeader();
@@ -4692,7 +4846,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const username = currentChatUser.username;
         const avatar = avatarValue(currentChatUser);
 
-        if (channelName) channelName.textContent = username;
+        if (channelName) {
+            channelName.innerHTML = renderUsernameWithBadge(username, currentChatUser.verified);
+        }
 
         if (channelTopic) {
             channelTopic.textContent = currentChatUser.online
@@ -4713,7 +4869,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const username = currentChatUser.username;
         const avatar = avatarValue(currentChatUser);
 
-        if (privateUsername) privateUsername.textContent = username;
+        if (privateUsername) {
+            privateUsername.innerHTML = renderUsernameWithBadge(username, currentChatUser.verified);
+        }
 
         if (privateStatus) {
             privateStatus.textContent = currentChatUser.online
@@ -4847,7 +5005,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (message.sharedPost && typeof message.sharedPost === "object") {
             sharedPostHTML = `
                 <div style="margin-top:6px;padding:8px 10px;border-radius:8px;background:rgba(0,0,0,.28);border-left:3px solid #5865f2;font-size:12px;">
-                    <div style="font-weight:700;margin-bottom:2px;">Bài viết của @${escapeHTML(message.sharedPost.username || "User")}</div>
+                    <div style="font-weight:700;margin-bottom:2px;">Bài viết của @${renderUsernameWithBadge(message.sharedPost.username || "User", message.sharedPost.verified)}</div>
                     ${message.sharedPost.content ? `<div style="opacity:.9;">${escapeHTML(message.sharedPost.content)}</div>` : ""}
                 </div>
             `;
