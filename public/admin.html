@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>M4 Admin - Quản lý tài khoản & Tích xanh</title>
+    <style>
+        :root {
+            --bg: #0b0e14;
+            --panel: rgba(20, 25, 36, 0.86);
+            --border: rgba(56, 189, 248, 0.22);
+            --text: #f1f5f9;
+            --muted: #94a3b8;
+            --accent: #38bdf8;
+            --verified: #1d9bf0;
+            --danger: #ef4444;
+            --success: #10b981;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        body {
+            min-height: 100vh;
+            background:
+                radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.14), transparent 40%),
+                radial-gradient(circle at 85% 80%, rgba(99, 102, 241, 0.16), transparent 42%),
+                var(--bg);
+            color: var(--text);
+            padding: 20px;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        /* LOGIN CARD */
+        .auth-wrap {
+            min-height: calc(100vh - 40px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .auth-card {
+            width: 100%;
+            max-width: 400px;
+            background: var(--panel);
+            backdrop-filter: blur(16px);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 28px 24px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+        }
+
+        .auth-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--accent);
+            background: rgba(56, 189, 248, 0.12);
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            padding: 4px 10px;
+            border-radius: 999px;
+            margin-bottom: 12px;
+        }
+
+        .auth-card h1 {
+            font-size: 22px;
+            margin-bottom: 6px;
+        }
+
+        .auth-card p {
+            font-size: 13px;
+            color: var(--muted);
+            margin-bottom: 20px;
+        }
+
+        .input-group {
+            position: relative;
+            margin-bottom: 14px;
+        }
+
+        .input-group input {
+            width: 100%;
+            padding: 11px 42px 11px 13px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            background: rgba(0, 0, 0, 0.35);
+            color: var(--text);
+            font-size: 14px;
+            outline: none;
+        }
+
+        .input-group input:focus {
+            border-color: var(--accent);
+        }
+
+        .toggle-pass {
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: none;
+            border: none;
+            color: var(--muted);
+            cursor: pointer;
+            font-size: 13px;
+        }
+
+        .btn {
+            padding: 10px 16px;
+            border-radius: 10px;
+            border: none;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.15s ease, transform 0.1s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+
+        .btn:active {
+            transform: scale(0.98);
+        }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .btn-primary {
+            width: 100%;
+            background: linear-gradient(135deg, #0284c7, #4f46e5);
+            color: #fff;
+        }
+
+        .btn-outline {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            color: var(--text);
+        }
+
+        .btn-verify {
+            background: rgba(29, 155, 240, 0.18);
+            border: 1px solid rgba(29, 155, 240, 0.45);
+            color: #7dd3fc;
+        }
+
+        .btn-unverify {
+            background: rgba(239, 68, 68, 0.16);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            color: #fca5a5;
+        }
+
+        .auth-error {
+            min-height: 18px;
+            font-size: 13px;
+            color: #f87171;
+            margin-bottom: 10px;
+        }
+
+        /* DASHBOARD */
+        .dashboard {
+            max-width: 1040px;
+            margin: 0 auto;
+        }
+
+        .topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 16px 20px;
+            margin-bottom: 16px;
+        }
+
+        .topbar-title h2 {
+            font-size: 19px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .topbar-title small {
+            color: var(--muted);
+            font-size: 12px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .stat-card {
+            background: var(--panel);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 14px 16px;
+        }
+
+        .stat-card span {
+            font-size: 12px;
+            color: var(--muted);
+            display: block;
+            margin-bottom: 4px;
+        }
+
+        .stat-card strong {
+            font-size: 22px;
+            color: var(--accent);
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 14px;
+        }
+
+        .toolbar input,
+        .toolbar select {
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: var(--panel);
+            color: var(--text);
+            font-size: 13px;
+            outline: none;
+        }
+
+        .toolbar input {
+            flex: 1;
+            min-width: 220px;
+        }
+
+        .users-panel {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            overflow: hidden;
+        }
+
+        .user-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 14px;
+            flex-wrap: wrap;
+            padding: 14px 18px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        }
+
+        .user-row:last-child {
+            border-bottom: none;
+        }
+
+        .user-main {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+            flex: 1;
+        }
+
+        .user-avatar {
+            width: 44px;
+            height: 44px;
+            min-width: 44px;
+            aspect-ratio: 1 / 1;
+            border-radius: 50%;
+            overflow: hidden;
+            background: rgba(56, 189, 248, 0.2);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 16px;
+            flex-shrink: 0;
+        }
+
+        .user-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .user-info {
+            min-width: 0;
+            flex: 1;
+        }
+
+        .user-name-line {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 15px;
+            font-weight: 700;
+        }
+
+        .verified-icon {
+            width: 16px;
+            height: 16px;
+            flex-shrink: 0;
+            vertical-align: middle;
+        }
+
+        .user-meta {
+            font-size: 12px;
+            color: var(--muted);
+            margin-top: 3px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .empty-state {
+            padding: 28px;
+            text-align: center;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        /* TOAST */
+        #adminToastBox {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .toast-item {
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 500;
+            color: #fff;
+            background: #1e293b;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- MÀN HÌNH ĐĂNG NHẬP ADMIN -->
+    <div id="adminLoginView" class="auth-wrap">
+        <div class="auth-card">
+            <div class="auth-badge">🛡️ M4 Restricted Zone</div>
+            <h1>Đăng nhập Admin</h1>
+            <p>Nhập mật khẩu quản trị riêng để xem danh sách tài khoản và cấp tích xanh.</p>
+
+            <form id="adminLoginForm">
+                <div class="input-group">
+                    <input type="password" id="adminPasswordInput" placeholder="Mật khẩu Admin..." required autocomplete="current-password">
+                    <button type="button" id="togglePassBtn" class="toggle-pass">Hiện</button>
+                </div>
+                <div id="adminLoginError" class="auth-error"></div>
+                <button type="submit" id="adminLoginBtn" class="btn btn-primary">Vào trang quản trị</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MÀN HÌNH QUẢN TRỊ -->
+    <div id="adminDashboardView" class="dashboard hidden">
+        <header class="topbar">
+            <div class="topbar-title">
+                <h2>🛡️ M4 Admin Control Panel</h2>
+                <small>Quản lý toàn bộ tài khoản đã tạo & cấp quyền Tích xanh độc quyền</small>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a href="/" class="btn btn-outline" style="text-decoration:none;">← Về M4 Chat</a>
+                <button type="button" id="refreshUsersBtn" class="btn btn-outline">↻ Làm mới</button>
+                <button type="button" id="adminLogoutBtn" class="btn btn-unverify">Đăng xuất Admin</button>
+            </div>
+        </header>
+
+        <section class="stats-grid">
+            <div class="stat-card">
+                <span>Tổng tài khoản đã tạo</span>
+                <strong id="statTotalUsers">0</strong>
+            </div>
+            <div class="stat-card">
+                <span>Tài khoản đã có Tích xanh</span>
+                <strong id="statVerifiedUsers" style="color:#38bdf8;">0</strong>
+            </div>
+            <div class="stat-card">
+                <span>Đang hoạt động (Online)</span>
+                <strong id="statOnlineUsers" style="color:#4ade80;">0</strong>
+            </div>
+        </section>
+
+        <div class="toolbar">
+            <input type="text" id="adminUserSearch" placeholder="Tìm theo username hoặc tiểu sử...">
+            <select id="adminFilterSelect">
+                <option value="all">Tất cả tài khoản</option>
+                <option value="verified">Đã có tích xanh</option>
+                <option value="unverified">Chưa có tích xanh</option>
+            </select>
+        </div>
+
+        <section id="adminUsersList" class="users-panel">
+            <div class="empty-state">Đang tải danh sách tài khoản...</div>
+        </section>
+    </div>
+
+    <div id="adminToastBox"></div>
+
+    <script>
+        "use strict";
+
+        const loginView = document.getElementById("adminLoginView");
+        const dashboardView = document.getElementById("adminDashboardView");
+        const loginForm = document.getElementById("adminLoginForm");
+        const passwordInput = document.getElementById("adminPasswordInput");
+        const togglePassBtn = document.getElementById("togglePassBtn");
+        const loginError = document.getElementById("adminLoginError");
+        const loginBtn = document.getElementById("adminLoginBtn");
+
+        const usersListEl = document.getElementById("adminUsersList");
+        const searchInput = document.getElementById("adminUserSearch");
+        const filterSelect = document.getElementById("adminFilterSelect");
+        const refreshBtn = document.getElementById("refreshUsersBtn");
+        const logoutBtn = document.getElementById("adminLogoutBtn");
+
+        const statTotalEl = document.getElementById("statTotalUsers");
+        const statVerifiedEl = document.getElementById("statVerifiedUsers");
+        const statOnlineEl = document.getElementById("statOnlineUsers");
+
+        let allUsers = [];
+
+        const VERIFIED_SVG = `
+            <svg class="verified-icon" viewBox="0 0 24 24" aria-label="Đã xác minh">
+                <circle cx="12" cy="12" r="10" fill="#1d9bf0"></circle>
+                <path d="M9.2 12.4l1.9 1.9 4.2-4.4" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"></path>
+            </svg>
+        `;
+
+        function showToast(msg, type = "info") {
+            const box = document.getElementById("adminToastBox");
+            if (!box || !msg) return;
+            const item = document.createElement("div");
+            item.className = "toast-item";
+            item.style.borderColor = type === "error" ? "#ef4444" : type === "success" ? "#10b981" : "rgba(56,189,248,.4)";
+            item.textContent = msg;
+            box.appendChild(item);
+            setTimeout(() => item.remove(), 3000);
+        }
+
+        function escapeHTML(str) {
+            const div = document.createElement("div");
+            div.textContent = String(str ?? "");
+            return div.innerHTML;
+        }
+
+        function isImage(val) {
+            const s = String(val || "").trim();
+            return s.startsWith("data:image/") || s.startsWith("http://") || s.startsWith("https://") || s.startsWith("/");
+        }
+
+        function formatDate(ts) {
+            const n = Number(ts);
+            if (!Number.isFinite(n) || n <= 0) return "Không rõ ngày tạo";
+            return new Date(n < 1e11 ? n * 1000 : n).toLocaleString("vi-VN");
+        }
+
+        async function api(url, options = {}) {
+            const res = await fetch(url, { credentials: "include", ...options });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || data.message || `HTTP ${res.status}`);
+            return data;
+        }
+
+        togglePassBtn.addEventListener("click", () => {
+            const isPwd = passwordInput.type === "password";
+            passwordInput.type = isPwd ? "text" : "password";
+            togglePassBtn.textContent = isPwd ? "Ẩn" : "Hiện";
+        });
+
+        function renderUsers() {
+            const q = String(searchInput.value || "").trim().toLowerCase();
+            const filter = filterSelect.value;
+
+            statTotalEl.textContent = allUsers.length;
+            statVerifiedEl.textContent = allUsers.filter(u => u.verified).length;
+            statOnlineEl.textContent = allUsers.filter(u => u.online).length;
+
+            const filtered = allUsers.filter(u => {
+                if (filter === "verified" && !u.verified) return false;
+                if (filter === "unverified" && u.verified) return false;
+                if (!q) return true;
+                return String(u.username || "").toLowerCase().includes(q) ||
+                       String(u.bio || "").toLowerCase().includes(q);
+            });
+
+            if (!filtered.length) {
+                usersListEl.innerHTML = `<div class="empty-state">Không tìm thấy tài khoản nào phù hợp.</div>`;
+                return;
+            }
+
+            usersListEl.innerHTML = "";
+            filtered.forEach(user => {
+                const row = document.createElement("div");
+                row.className = "user-row";
+
+                const initial = String(user.username || "?").charAt(0).toUpperCase();
+                const avatarHtml = isImage(user.avatar)
+                    ? `<img src="${escapeHTML(user.avatar)}" alt="${escapeHTML(user.username)}">`
+                    : escapeHTML(user.avatar || initial);
+
+                row.innerHTML = `
+                    <div class="user-main">
+                        <div class="user-avatar">${avatarHtml}</div>
+                        <div class="user-info">
+                            <div class="user-name-line">
+                                <span>${escapeHTML(user.username)}</span>
+                                ${user.verified ? VERIFIED_SVG : ""}
+                                <span style="font-size:11px;font-weight:500;color:${user.online ? "#4ade80" : "#94a3b8"};">
+                                    ${user.online ? "● Online" : "○ Offline"}
+                                </span>
+                            </div>
+                            <div class="user-meta">
+                                Tạo lúc: ${escapeHTML(formatDate(user.createdAt))} · Bạn bè: ${Number(user.friendCount || 0)} · Bài viết: ${Number(user.postCount || 0)}
+                                ${user.bio ? ` · Bio: ${escapeHTML(user.bio)}` : ""}
+                            </div>
+                        </div>
+                    </div>
+                    <div>
+                        <button type="button" class="btn ${user.verified ? "btn-unverify" : "btn-verify"}">
+                            ${user.verified ? "✖ Gỡ tích xanh" : "✓ Cấp tích xanh"}
+                        </button>
+                    </div>
+                `;
+
+                const actionBtn = row.querySelector("button");
+                actionBtn.addEventListener("click", async () => {
+                    const nextState = !user.verified;
+                    actionBtn.disabled = true;
+                    actionBtn.textContent = "Đang xử lý...";
+                    try {
+                        await api(`/api/admin/users/${encodeURIComponent(user.username)}/verify`, {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ verified: nextState })
+                        });
+                        user.verified = nextState;
+                        renderUsers();
+                        showToast(
+                            nextState
+                                ? `Đã cấp tích xanh cho ${user.username}!`
+                                : `Đã gỡ tích xanh của ${user.username}.`,
+                            "success"
+                        );
+                    } catch (err) {
+                        actionBtn.disabled = false;
+                        renderUsers();
+                        showToast(err.message || "Thao tác thất bại.", "error");
+                    }
+                });
+
+                usersListEl.appendChild(row);
+            });
+        }
+
+        async function loadAllUsers() {
+            try {
+                const data = await api("/api/admin/users");
+                allUsers = Array.isArray(data.users) ? data.users : [];
+                renderUsers();
+            } catch (err) {
+                if (String(err.message).includes("401") || String(err.message).includes("quyền")) {
+                    showLogin();
+                } else {
+                    usersListEl.innerHTML = `<div class="empty-state">${escapeHTML(err.message)}</div>`;
+                }
+            }
+        }
+
+        function showDashboard() {
+            loginView.classList.add("hidden");
+            dashboardView.classList.remove("hidden");
+            loadAllUsers();
+        }
+
+        function showLogin() {
+            dashboardView.classList.add("hidden");
+            loginView.classList.remove("hidden");
+            passwordInput.value = "";
+        }
+
+        loginForm.addEventListener("submit", async e => {
+            e.preventDefault();
+            loginError.textContent = "";
+            loginBtn.disabled = true;
+            loginBtn.textContent = "Đang xác thực...";
+
+            try {
+                await api("/api/admin/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ password: passwordInput.value })
+                });
+                showDashboard();
+                showToast("Đăng nhập Admin thành công!", "success");
+            } catch (err) {
+                loginError.textContent = err.message || "Sai mật khẩu Admin.";
+            } finally {
+                loginBtn.disabled = false;
+                loginBtn.textContent = "Vào trang quản trị";
+            }
+        });
+
+        logoutBtn.addEventListener("click", async () => {
+            await api("/api/admin/logout", { method: "POST" }).catch(() => {});
+            showLogin();
+            showToast("Đã đăng xuất Admin.");
+        });
+
+        refreshBtn.addEventListener("click", loadAllUsers);
+        searchInput.addEventListener("input", renderUsers);
+        filterSelect.addEventListener("change", renderUsers);
+
+        (async function init() {
+            try {
+                await api("/api/admin/me");
+                showDashboard();
+            } catch {
+                showLogin();
+            }
+        })();
+    </script>
+</body>
+</html>
