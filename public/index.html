@@ -7,6 +7,7 @@
     <meta name="theme-color" content="#090c14">
     <title>M4 Chat</title>
 
+    <link rel="icon" type="image/png" href="https://files.catbox.moe/w6bjo8.png">
     <link rel="stylesheet" href="/style.css">
     <link rel="stylesheet" href="/social.css">
 
@@ -34,6 +35,27 @@
         .social-view[hidden] {
             display: none !important;
         }
+
+        /* LOGO M4 BO TRÒN ĐỒNG BỘ M4 CHAT & M4 SOCIAL */
+        .m4-logo-wrap {
+            border-radius: 50% !important;
+            overflow: hidden !important;
+            padding: 0 !important;
+            aspect-ratio: 1 / 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .m4-brand-logo {
+            width: 100%;
+            height: 100%;
+            aspect-ratio: 1 / 1;
+            border-radius: 50%;
+            object-fit: cover;
+            display: block;
+        }
     </style>
 </head>
 
@@ -50,7 +72,9 @@
     <header class="social-topbar">
 
         <div class="social-brand">
-            <span class="brand-mark">M4</span>
+            <span class="brand-mark m4-logo-wrap">
+                <img src="https://files.catbox.moe/w6bjo8.png" alt="M4 Logo" class="m4-brand-logo">
+            </span>
             <span>M4 <b>Social</b></span>
         </div>
 
@@ -621,7 +645,9 @@
 
             <div class="right-widget m4-about-widget">
 
-                <div class="about-logo">M4</div>
+                <div class="about-logo m4-logo-wrap">
+                    <img src="https://files.catbox.moe/w6bjo8.png" alt="M4 Logo" class="m4-brand-logo">
+                </div>
 
                 <h3>M4 Social</h3>
 
@@ -651,7 +677,9 @@
 
     <aside class="server-bar">
 
-        <div class="server-logo">M4</div>
+        <div class="server-logo m4-logo-wrap">
+            <img src="https://files.catbox.moe/w6bjo8.png" alt="M4 Logo" class="m4-brand-logo">
+        </div>
 
         <div class="server-divider"></div>
 
@@ -1219,6 +1247,24 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/app.js"></script>
+
+
+<!-- =====================================
+     LOGO CONFIG (ĐỔI 1 LINK CHO TOÀN BỘ WEB)
+===================================== -->
+
+<script>
+(() => {
+    const M4_LOGO_URL = "https://files.catbox.moe/w6bjo8.png";
+
+    document.querySelectorAll(".m4-brand-logo").forEach(img => {
+        img.src = M4_LOGO_URL;
+    });
+
+    const favicon = document.querySelector("link[rel~='icon']");
+    if (favicon) favicon.href = M4_LOGO_URL;
+})();
+</script>
 
 
 <!-- =====================================
