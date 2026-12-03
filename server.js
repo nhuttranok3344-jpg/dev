@@ -23,6 +23,17 @@ const JWT_SECRET =
     process.env.JWT_SECRET ||
     "M4_CHAT_CHANGE_THIS_SECRET_2026";
 
+const ADMIN_KEY =
+    process.env.ADMIN_KEY ||
+    "M4_ADMIN_2026";
+
+const ADMIN_USERS = new Set(
+    String(process.env.ADMIN_USERS || "")
+        .split(",")
+        .map(u => u.trim().toLowerCase())
+        .filter(Boolean)
+);
+
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATABASE_URL = process.env.DATABASE_URL || "";
 
@@ -165,6 +176,11 @@ async function initDatabase() {
     await pool.query(`
         ALTER TABLE users
         ADD COLUMN IF NOT EXISTS cover TEXT DEFAULT ''
+    `);
+
+    await pool.query(`
+        ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT FALSE
     `);
 
     await pool.query(`
@@ -524,6 +540,7 @@ async function getUser(username) {
             avatar,
             bio,
             cover,
+            COALESCE(verified, FALSE) AS verified,
             created_at,
             last_login
         FROM users
@@ -542,6 +559,7 @@ async function getUser(username) {
         avatar: row.avatar || "",
         bio: row.bio || "",
         cover: row.cover || "",
+        verified: Boolean(row.verified),
         createdAt: Number(row.created_at),
         lastLogin: row.last_login
             ? Number(row.last_login)
@@ -563,9 +581,10 @@ async function createUser(username, password) {
             username,
             password_hash,
             avatar,
+            verified,
             created_at
         )
-        VALUES ($1, $2, $3, $4, $5)
+        VALUES ($1, $2, $3, $4, FALSE, $5)
         RETURNING *
     `, [
         key,
@@ -584,6 +603,7 @@ async function createUser(username, password) {
         avatar: row.avatar || "",
         bio: "",
         cover: "",
+        verified: Boolean(row.verified),
         createdAt: Number(row.created_at),
         lastLogin: null
     };
@@ -797,6 +817,7 @@ async function changeUsernameDatabase(oldUsername, newUsername) {
             avatar: row.avatar || "",
             bio: row.bio || "",
             cover: row.cover || "",
+            verified: Boolean(row.verified),
             createdAt: Number(row.created_at),
             lastLogin: row.last_login
                 ? Number(row.last_login)
@@ -1020,6 +1041,7 @@ app.post("/api/register", async (req, res) => {
                 avatar: user.avatar,
                 bio: user.bio,
                 cover: user.cover,
+                verified: user.verified,
                 online: false
             }
         });
@@ -1086,6 +1108,7 @@ app.post("/api/login", async (req, res) => {
                 avatar: user.avatar,
                 bio: user.bio,
                 cover: user.cover,
+                verified: user.verified,
                 online: isUserOnline(user.username)
             }
         });
@@ -1120,11 +1143,141 @@ app.get("/api/me", requireAuth, async (req, res) => {
             avatar: user.avatar,
             bio: user.bio,
             cover: user.cover,
+            verified: user.verified,
             friendCount: count,
             online: isUserOnline(user.username),
             createdAt: user.createdAt
         }
     });
+});
+
+/* =========================================================
+   TÍCH XANH (VERIFIED BADGE MANAGEMENT)
+========================================================= */
+
+async function handleVerifyUser(req, res) {
+    try {
+        const providedKey = String(
+            req.body?.adminKey ||
+            req.headers["x-admin-key"] ||
+            ""
+        ).trim();
+
+        const authUser = await getAuthenticatedUser(req);
+        const isAllowedAdmin =
+            (ADMIN_KEY && providedKey === ADMIN_KEY) ||
+            (authUser && ADMIN_USERS.has(authUser.usernameKey));
+
+        if (!isAllowedAdmin) {
+            return res.status(403).json({
+                ok: false,
+                success: false,
+                message: "Không có quyền cấp hoặc gỡ tích xanh."
+            });
+        }
+
+        const targetUsername = cleanUsername(req.body?.username);
+        if (!targetUsername) {
+            return res.status(400).json({
+                ok: false,
+                success: false,
+                message: "Thiếu username cần cập nhật tích xanh."
+            });
+        }
+
+        const targetKey = normalizeUsername(targetUsername);
+        const verified = req.body?.verified === undefined
+            ? true
+            : Boolean(req.body.verified);
+
+        const result = await pool.query(`
+            UPDATE users
+            SET verified = $1
+            WHERE username_key = $2
+            RETURNING username, avatar, bio, cover, COALESCE(verified, FALSE) AS verified
+        `, [verified, targetKey]);
+
+        if (!result.rows.length) {
+            return res.status(404).json({
+                ok: false,
+                success: false,
+                message: "Không tìm thấy người dùng."
+            });
+        }
+
+        const updated = result.rows[0];
+        const userPayload = {
+            username: updated.username,
+            avatar: updated.avatar || "",
+            bio: updated.bio || "",
+            cover: updated.cover || "",
+            verified: Boolean(updated.verified)
+        };
+
+        io.emit("user_verified", {
+            username: userPayload.username,
+            verified: userPayload.verified
+        });
+
+        io.emit("profile_updated", userPayload);
+
+        return res.json({
+            ok: true,
+            success: true,
+            message: userPayload.verified
+                ? `Đã cấp tích xanh cho ${userPayload.username}.`
+                : `Đã gỡ tích xanh của ${userPayload.username}.`,
+            user: userPayload
+        });
+
+    } catch (error) {
+        console.error("[VERIFY USER]", error);
+
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            message: "Không thể cập nhật trạng thái tích xanh."
+        });
+    }
+}
+
+app.post("/api/verify", handleVerifyUser);
+app.post("/api/admin/verify", handleVerifyUser);
+
+app.get("/api/verified-users", async (req, res) => {
+    try {
+        const result = await pool.query(`
+            SELECT
+                username,
+                avatar,
+                bio,
+                COALESCE(verified, FALSE) AS verified
+            FROM users
+            WHERE verified = TRUE
+            ORDER BY username ASC
+        `);
+
+        return res.json({
+            ok: true,
+            success: true,
+            users: result.rows.map(u => ({
+                username: u.username,
+                avatar: u.avatar || "",
+                bio: u.bio || "",
+                verified: true,
+                online: isUserOnline(u.username)
+            }))
+        });
+
+    } catch (error) {
+        console.error("[VERIFIED USERS]", error);
+
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            message: "Không thể tải danh sách tích xanh."
+        });
+    }
 });
 
 /* =========================================================
@@ -1178,7 +1331,8 @@ app.post("/api/change-username", requireAuth, async (req, res) => {
                     connectedSocket.emit("username_changed", {
                         oldUsername,
                         username: updatedUser.username,
-                        avatar: updatedUser.avatar
+                        avatar: updatedUser.avatar,
+                        verified: updatedUser.verified
                     });
                 }
             }
@@ -1198,6 +1352,7 @@ app.post("/api/change-username", requireAuth, async (req, res) => {
                 avatar: updatedUser.avatar,
                 bio: updatedUser.bio,
                 cover: updatedUser.cover,
+                verified: updatedUser.verified,
                 online: isUserOnline(updatedUser.username)
             }
         });
@@ -1332,7 +1487,8 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
             pool.query(`
                 SELECT
                     p.*,
-                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar
+                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    COALESCE(u.verified, FALSE) AS author_verified
                 FROM posts p
                 LEFT JOIN users u ON u.username_key = p.author_key
                 WHERE p.author_key = $1
@@ -1343,6 +1499,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                 SELECT
                     p.*,
                     COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    COALESCE(u.verified, FALSE) AS author_verified,
                     pr.created_at AS reposted_at
                 FROM post_reposts pr
                 JOIN posts p ON p.id = pr.post_id
@@ -1355,6 +1512,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                 SELECT DISTINCT ON (p.id)
                     p.*,
                     COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    COALESCE(u.verified, FALSE) AS author_verified,
                     r.created_at AS reacted_at
                 FROM post_reactions r
                 JOIN posts p ON p.id = r.post_id
@@ -1369,6 +1527,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
             id: row.id,
             username: row.author_username,
             avatar: row.current_avatar || row.author_avatar || "",
+            verified: Boolean(row.author_verified),
             content: row.content || "",
             image: row.image || "",
             video: row.video || "",
@@ -1408,6 +1567,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                 avatar: user.avatar,
                 bio: user.bio,
                 cover: user.cover,
+                verified: user.verified,
                 friendCount,
                 postCount: postCountResult.rows[0].count,
                 storyCount: storyCountResult.rows[0].count,
@@ -1477,7 +1637,8 @@ app.post("/api/profile", requireAuth, async (req, res) => {
                 username,
                 avatar,
                 bio,
-                cover
+                cover,
+                COALESCE(verified, FALSE) AS verified
         `, [
             bio,
             avatar === undefined ? null : avatar,
@@ -1493,7 +1654,14 @@ app.post("/api/profile", requireAuth, async (req, res) => {
             });
         }
 
-        const user = result.rows[0];
+        const row = result.rows[0];
+        const user = {
+            username: row.username,
+            avatar: row.avatar || "",
+            bio: row.bio || "",
+            cover: row.cover || "",
+            verified: Boolean(row.verified)
+        };
 
         if (avatar !== undefined && avatar !== "") {
             io.emit("user_avatar", {
@@ -1506,7 +1674,8 @@ app.post("/api/profile", requireAuth, async (req, res) => {
             username: user.username,
             avatar: user.avatar,
             bio: user.bio,
-            cover: user.cover
+            cover: user.cover,
+            verified: user.verified
         });
 
         return res.json({
@@ -1549,6 +1718,7 @@ app.get("/api/user/:username", async (req, res) => {
                 avatar: user.avatar,
                 bio: user.bio,
                 cover: user.cover,
+                verified: user.verified,
                 online: isUserOnline(user.username)
             }
         });
@@ -1583,19 +1753,21 @@ async function getConversation(userA, userB) {
 
     const result = await pool.query(`
         SELECT
-            id,
-            sender_username AS username,
-            sender_avatar AS avatar,
-            receiver_key,
-            text,
-            image,
-            message_time AS time,
-            reply_username,
-            reply_text,
-            shared_post
-        FROM messages
-        WHERE conversation_key = $1
-        ORDER BY message_time ASC
+            m.id,
+            m.sender_username AS username,
+            COALESCE(u.avatar, m.sender_avatar, '') AS avatar,
+            COALESCE(u.verified, FALSE) AS verified,
+            m.receiver_key,
+            m.text,
+            m.image,
+            m.message_time AS time,
+            m.reply_username,
+            m.reply_text,
+            m.shared_post
+        FROM messages m
+        LEFT JOIN users u ON u.username_key = m.sender_key
+        WHERE m.conversation_key = $1
+        ORDER BY m.message_time ASC
         LIMIT 5000
     `, [key]);
 
@@ -1611,6 +1783,7 @@ async function getConversation(userA, userB) {
             id: row.id,
             username: row.username,
             avatar: row.avatar || "",
+            verified: Boolean(row.verified),
             text: row.text || "",
             image: row.image || "",
             time: Number(row.time),
@@ -1736,6 +1909,7 @@ async function attachPostMeta(posts, currentUserKey) {
                 c.author_key,
                 c.author_username,
                 COALESCE(u.avatar, c.author_avatar, '') AS avatar,
+                COALESCE(u.verified, FALSE) AS verified,
                 c.content,
                 c.parent_id,
                 c.reply_to_username,
@@ -1793,6 +1967,7 @@ async function attachPostMeta(posts, currentUserKey) {
             postId: c.post_id,
             username: c.author_username,
             avatar: c.avatar || "",
+            verified: Boolean(c.verified),
             content: c.content || "",
             parentId: c.parent_id || null,
             replyToUsername: c.reply_to_username || "",
@@ -1932,6 +2107,7 @@ async function handleCreatePost(req, res) {
             id: post.id,
             username: post.author_username,
             avatar: post.author_avatar,
+            verified: Boolean(user.verified),
             content: post.content,
             image: post.image,
             video: post.video,
@@ -1993,7 +2169,8 @@ async function handleGetPosts(req, res) {
                     p.image,
                     COALESCE(p.video, '') AS video,
                     p.created_at,
-                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar
+                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    COALESCE(u.verified, FALSE) AS author_verified
                 FROM posts p
                 LEFT JOIN users u ON u.username_key = p.author_key
                 WHERE p.created_at < $1
@@ -2011,7 +2188,8 @@ async function handleGetPosts(req, res) {
                     p.image,
                     COALESCE(p.video, '') AS video,
                     p.created_at,
-                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar
+                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    COALESCE(u.verified, FALSE) AS author_verified
                 FROM posts p
                 LEFT JOIN users u ON u.username_key = p.author_key
                 ORDER BY p.created_at DESC
@@ -2025,6 +2203,7 @@ async function handleGetPosts(req, res) {
             id: row.id,
             username: row.author_username,
             avatar: row.current_avatar || "",
+            verified: Boolean(row.author_verified),
             content: row.content || "",
             image: row.image || "",
             video: row.video || "",
@@ -2263,6 +2442,7 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
                 c.author_key,
                 c.author_username,
                 COALESCE(u.avatar, c.author_avatar, '') AS avatar,
+                COALESCE(u.verified, FALSE) AS verified,
                 c.content,
                 c.parent_id,
                 c.reply_to_username,
@@ -2281,6 +2461,7 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
                 postId: c.post_id,
                 username: c.author_username,
                 avatar: c.avatar || "",
+                verified: Boolean(c.verified),
                 content: c.content || "",
                 parentId: c.parent_id || null,
                 replyToUsername: c.reply_to_username || "",
@@ -2335,6 +2516,7 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res) => {
             postId,
             username: req.user.username,
             avatar: req.user.avatar || "",
+            verified: Boolean(req.user.verified),
             content,
             parentId,
             replyToUsername,
@@ -2585,6 +2767,7 @@ app.post("/api/stories", requireAuth, async (req, res) => {
             id: createID(),
             username: req.user.username,
             avatar: req.user.avatar || "",
+            verified: Boolean(req.user.verified),
             caption: text,
             text,
             image,
@@ -2669,6 +2852,7 @@ app.get("/api/stories", requireAuth, async (req, res) => {
                 s.author_key,
                 s.author_username,
                 COALESCE(u.avatar, s.author_avatar, '') AS avatar,
+                COALESCE(u.verified, FALSE) AS verified,
                 s.text,
                 s.image,
                 COALESCE(s.video, '') AS video,
@@ -2681,7 +2865,7 @@ app.get("/api/stories", requireAuth, async (req, res) => {
             LEFT JOIN users u ON u.username_key = s.author_key
             LEFT JOIN story_likes sl ON sl.story_id = s.id
             WHERE s.created_at > $2
-            GROUP BY s.id, u.avatar
+            GROUP BY s.id, u.avatar, u.verified
             ORDER BY s.created_at DESC
             LIMIT 100
         `, [userKey, cutoff]);
@@ -2695,6 +2879,7 @@ app.get("/api/stories", requireAuth, async (req, res) => {
                     id: r.id,
                     username: r.author_username,
                     avatar: r.avatar || "",
+                    verified: Boolean(r.verified),
                     caption: r.text || "",
                     text: r.text || "",
                     image: r.image || "",
@@ -2966,6 +3151,7 @@ app.get("/api/friends/:username", requireAuth, async (req, res) => {
             friends.push({
                 username: user.username,
                 avatar: user.avatar,
+                verified: user.verified,
                 online: isUserOnline(user.username)
             });
         }
@@ -3145,7 +3331,8 @@ async function getGroupMemberAvatarsMap(groupIds) {
         SELECT
             gm.group_id,
             gm.username,
-            COALESCE(u.avatar, '') AS avatar
+            COALESCE(u.avatar, '') AS avatar,
+            COALESCE(u.verified, FALSE) AS verified
         FROM group_members gm
         LEFT JOIN users u ON u.username_key = gm.user_key
         WHERE gm.group_id = ANY($1::text[])
@@ -3165,7 +3352,8 @@ async function getGroupMemberAvatarsMap(groupIds) {
         if (list.length < 15) {
             list.push({
                 username: row.username,
-                avatar: row.avatar || ""
+                avatar: row.avatar || "",
+                verified: Boolean(row.verified)
             });
         }
     }
@@ -3180,6 +3368,7 @@ async function getGroupMessages(groupId, limit = 100) {
             gm.group_id,
             gm.sender_username AS username,
             COALESCE(u.avatar, gm.sender_avatar, '') AS avatar,
+            COALESCE(u.verified, FALSE) AS verified,
             gm.text,
             gm.image,
             gm.message_time AS time
@@ -3195,6 +3384,7 @@ async function getGroupMessages(groupId, limit = 100) {
         groupId: r.group_id,
         username: r.username,
         avatar: r.avatar || "",
+        verified: Boolean(r.verified),
         text: r.text || "",
         image: r.image || "",
         time: Number(r.time)
@@ -3717,7 +3907,8 @@ app.get("/api/groups/:id/members", requireAuth, async (req, res) => {
                 gm.username,
                 gm.role,
                 gm.joined_at,
-                u.avatar
+                u.avatar,
+                COALESCE(u.verified, FALSE) AS verified
             FROM group_members gm
             LEFT JOIN users u ON u.username_key = gm.user_key
             WHERE gm.group_id = $1
@@ -3734,6 +3925,7 @@ app.get("/api/groups/:id/members", requireAuth, async (req, res) => {
         const members = result.rows.map(row => ({
             username: row.username,
             avatar: row.avatar || "",
+            verified: Boolean(row.verified),
             role: row.role,
             joinedAt: Number(row.joined_at),
             online: isUserOnline(row.username)
@@ -4184,6 +4376,7 @@ io.on("connection", socket => {
             socket.emit("current_user", {
                 username: user.username,
                 avatar: user.avatar,
+                verified: user.verified,
                 online: true
             });
 
@@ -4306,6 +4499,7 @@ io.on("connection", socket => {
 
                 username: sender.username,
                 avatar: sender.avatar,
+                verified: Boolean(sender.verified),
                 text,
                 image,
 
@@ -4421,6 +4615,7 @@ io.on("connection", socket => {
                 groupId,
                 username: sender.username,
                 avatar: sender.avatar || "",
+                verified: Boolean(sender.verified),
                 text,
                 image,
                 time: Number.isFinite(Number(data?.time)) ? Number(data.time) : now()
@@ -4780,7 +4975,7 @@ io.on("connection", socket => {
                         ELSE $3
                     END
                 WHERE username_key = $4
-                RETURNING username, avatar, bio, cover
+                RETURNING username, avatar, bio, cover, COALESCE(verified, FALSE) AS verified
             `, [
                 bio,
                 avatar === undefined ? null : avatar,
@@ -4790,7 +4985,14 @@ io.on("connection", socket => {
 
             if (!result.rows.length) return;
 
-            const user = result.rows[0];
+            const row = result.rows[0];
+            const user = {
+                username: row.username,
+                avatar: row.avatar || "",
+                bio: row.bio || "",
+                cover: row.cover || "",
+                verified: Boolean(row.verified)
+            };
 
             io.emit("profile_updated", user);
 
@@ -4884,6 +5086,7 @@ async function startServer() {
             console.log("======================================");
             console.log("PORT:", PORT);
             console.log("DATABASE: PostgreSQL (Persistent)");
+            console.log("VERIFIED BADGE (TÍCH XANH): ENABLED");
             console.log("SOCIAL POSTS & VIDEO: ENABLED");
             console.log("6 POST REACTIONS: ENABLED");
             console.log("NESTED COMMENTS: ENABLED");
