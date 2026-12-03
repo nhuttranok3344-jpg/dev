@@ -23,16 +23,9 @@ const JWT_SECRET =
     process.env.JWT_SECRET ||
     "M4_CHAT_CHANGE_THIS_SECRET_2026";
 
-const ADMIN_KEY =
-    process.env.ADMIN_KEY ||
-    "M4_ADMIN_2026";
-
-const ADMIN_USERS = new Set(
-    String(process.env.ADMIN_USERS || "")
-        .split(",")
-        .map(u => u.trim().toLowerCase())
-        .filter(Boolean)
-);
+const ADMIN_PASSWORD =
+    process.env.ADMIN_PASSWORD ||
+    "M4_Admin@2026#Vip";
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATABASE_URL = process.env.DATABASE_URL || "";
@@ -180,7 +173,7 @@ async function initDatabase() {
 
     await pool.query(`
         ALTER TABLE users
-        ADD COLUMN IF NOT EXISTS verified BOOLEAN NOT NULL DEFAULT FALSE
+        ADD COLUMN IF NOT EXISTS verified BOOLEAN DEFAULT FALSE
     `);
 
     await pool.query(`
@@ -581,10 +574,9 @@ async function createUser(username, password) {
             username,
             password_hash,
             avatar,
-            verified,
             created_at
         )
-        VALUES ($1, $2, $3, $4, FALSE, $5)
+        VALUES ($1, $2, $3, $4, $5)
         RETURNING *
     `, [
         key,
@@ -817,7 +809,6 @@ async function changeUsernameDatabase(oldUsername, newUsername) {
             avatar: row.avatar || "",
             bio: row.bio || "",
             cover: row.cover || "",
-            verified: Boolean(row.verified),
             createdAt: Number(row.created_at),
             lastLogin: row.last_login
                 ? Number(row.last_login)
@@ -915,6 +906,116 @@ function clearAuthCookie(res) {
         secure: process.env.NODE_ENV === "production",
         path: "/"
     });
+}
+
+/* =========================================================
+   ADMIN AUTH & BRUTE-FORCE PROTECTION
+========================================================= */
+
+const adminLoginAttempts = new Map();
+const ADMIN_MAX_ATTEMPTS = 5;
+const ADMIN_LOCK_WINDOW_MS = 15 * 60 * 1000;
+
+function getClientIp(req) {
+    const forwarded = req.headers["x-forwarded-for"];
+    if (typeof forwarded === "string" && forwarded.trim()) {
+        return forwarded.split(",")[0].trim();
+    }
+    return req.ip || req.socket?.remoteAddress || "unknown";
+}
+
+function checkAdminRateLimit(ip) {
+    const entry = adminLoginAttempts.get(ip);
+    if (!entry) return { blocked: false };
+    if (now() > entry.resetAt) {
+        adminLoginAttempts.delete(ip);
+        return { blocked: false };
+    }
+    if (entry.count >= ADMIN_MAX_ATTEMPTS) {
+        const waitMinutes = Math.max(1, Math.ceil((entry.resetAt - now()) / 60000));
+        return { blocked: true, waitMinutes };
+    }
+    return { blocked: false };
+}
+
+function recordAdminFailedAttempt(ip) {
+    const current = adminLoginAttempts.get(ip);
+    if (!current || now() > current.resetAt) {
+        adminLoginAttempts.set(ip, { count: 1, resetAt: now() + ADMIN_LOCK_WINDOW_MS });
+    } else {
+        current.count += 1;
+    }
+}
+
+function safeCompareSecret(input, expected) {
+    const a = Buffer.from(String(input || ""), "utf8");
+    const b = Buffer.from(String(expected || ""), "utf8");
+    if (a.length !== b.length || b.length === 0) return false;
+    return crypto.timingSafeEqual(a, b);
+}
+
+function createAdminToken() {
+    return jwt.sign(
+        { role: "m4_super_admin" },
+        JWT_SECRET,
+        { expiresIn: "12h" }
+    );
+}
+
+function setAdminCookie(res, token) {
+    res.cookie("m4_admin_token", token, {
+        httpOnly: true,
+        sameSite: process.env.NODE_ENV === "production"
+            ? "none"
+            : "lax",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: 12 * 60 * 60 * 1000,
+        path: "/"
+    });
+}
+
+function clearAdminCookie(res) {
+    res.clearCookie("m4_admin_token", {
+        httpOnly: true,
+        sameSite: process.env.NODE_ENV === "production"
+            ? "none"
+            : "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/"
+    });
+}
+
+function requireAdmin(req, res, next) {
+    try {
+        const token = req.cookies?.m4_admin_token;
+        if (!token) {
+            return res.status(401).json({
+                ok: false,
+                success: false,
+                error: "Chưa đăng nhập quyền Admin.",
+                message: "Chưa đăng nhập quyền Admin."
+            });
+        }
+        const payload = jwt.verify(token, JWT_SECRET);
+        if (payload?.role !== "m4_super_admin") {
+            return res.status(401).json({
+                ok: false,
+                success: false,
+                error: "Phiên Admin không hợp lệ.",
+                message: "Phiên Admin không hợp lệ."
+            });
+        }
+        req.isAdmin = true;
+        return next();
+    } catch {
+        clearAdminCookie(res);
+        return res.status(401).json({
+            ok: false,
+            success: false,
+            error: "Phiên Admin đã hết hạn.",
+            message: "Phiên Admin đã hết hạn."
+        });
+    }
 }
 
 /* =========================================================
@@ -1041,7 +1142,6 @@ app.post("/api/register", async (req, res) => {
                 avatar: user.avatar,
                 bio: user.bio,
                 cover: user.cover,
-                verified: user.verified,
                 online: false
             }
         });
@@ -1108,7 +1208,6 @@ app.post("/api/login", async (req, res) => {
                 avatar: user.avatar,
                 bio: user.bio,
                 cover: user.cover,
-                verified: user.verified,
                 online: isUserOnline(user.username)
             }
         });
@@ -1143,141 +1242,12 @@ app.get("/api/me", requireAuth, async (req, res) => {
             avatar: user.avatar,
             bio: user.bio,
             cover: user.cover,
-            verified: user.verified,
+            verified: Boolean(user.verified),
             friendCount: count,
             online: isUserOnline(user.username),
             createdAt: user.createdAt
         }
     });
-});
-
-/* =========================================================
-   TÍCH XANH (VERIFIED BADGE MANAGEMENT)
-========================================================= */
-
-async function handleVerifyUser(req, res) {
-    try {
-        const providedKey = String(
-            req.body?.adminKey ||
-            req.headers["x-admin-key"] ||
-            ""
-        ).trim();
-
-        const authUser = await getAuthenticatedUser(req);
-        const isAllowedAdmin =
-            (ADMIN_KEY && providedKey === ADMIN_KEY) ||
-            (authUser && ADMIN_USERS.has(authUser.usernameKey));
-
-        if (!isAllowedAdmin) {
-            return res.status(403).json({
-                ok: false,
-                success: false,
-                message: "Không có quyền cấp hoặc gỡ tích xanh."
-            });
-        }
-
-        const targetUsername = cleanUsername(req.body?.username);
-        if (!targetUsername) {
-            return res.status(400).json({
-                ok: false,
-                success: false,
-                message: "Thiếu username cần cập nhật tích xanh."
-            });
-        }
-
-        const targetKey = normalizeUsername(targetUsername);
-        const verified = req.body?.verified === undefined
-            ? true
-            : Boolean(req.body.verified);
-
-        const result = await pool.query(`
-            UPDATE users
-            SET verified = $1
-            WHERE username_key = $2
-            RETURNING username, avatar, bio, cover, COALESCE(verified, FALSE) AS verified
-        `, [verified, targetKey]);
-
-        if (!result.rows.length) {
-            return res.status(404).json({
-                ok: false,
-                success: false,
-                message: "Không tìm thấy người dùng."
-            });
-        }
-
-        const updated = result.rows[0];
-        const userPayload = {
-            username: updated.username,
-            avatar: updated.avatar || "",
-            bio: updated.bio || "",
-            cover: updated.cover || "",
-            verified: Boolean(updated.verified)
-        };
-
-        io.emit("user_verified", {
-            username: userPayload.username,
-            verified: userPayload.verified
-        });
-
-        io.emit("profile_updated", userPayload);
-
-        return res.json({
-            ok: true,
-            success: true,
-            message: userPayload.verified
-                ? `Đã cấp tích xanh cho ${userPayload.username}.`
-                : `Đã gỡ tích xanh của ${userPayload.username}.`,
-            user: userPayload
-        });
-
-    } catch (error) {
-        console.error("[VERIFY USER]", error);
-
-        return res.status(500).json({
-            ok: false,
-            success: false,
-            message: "Không thể cập nhật trạng thái tích xanh."
-        });
-    }
-}
-
-app.post("/api/verify", handleVerifyUser);
-app.post("/api/admin/verify", handleVerifyUser);
-
-app.get("/api/verified-users", async (req, res) => {
-    try {
-        const result = await pool.query(`
-            SELECT
-                username,
-                avatar,
-                bio,
-                COALESCE(verified, FALSE) AS verified
-            FROM users
-            WHERE verified = TRUE
-            ORDER BY username ASC
-        `);
-
-        return res.json({
-            ok: true,
-            success: true,
-            users: result.rows.map(u => ({
-                username: u.username,
-                avatar: u.avatar || "",
-                bio: u.bio || "",
-                verified: true,
-                online: isUserOnline(u.username)
-            }))
-        });
-
-    } catch (error) {
-        console.error("[VERIFIED USERS]", error);
-
-        return res.status(500).json({
-            ok: false,
-            success: false,
-            message: "Không thể tải danh sách tích xanh."
-        });
-    }
 });
 
 /* =========================================================
@@ -1331,8 +1301,7 @@ app.post("/api/change-username", requireAuth, async (req, res) => {
                     connectedSocket.emit("username_changed", {
                         oldUsername,
                         username: updatedUser.username,
-                        avatar: updatedUser.avatar,
-                        verified: updatedUser.verified
+                        avatar: updatedUser.avatar
                     });
                 }
             }
@@ -1352,7 +1321,6 @@ app.post("/api/change-username", requireAuth, async (req, res) => {
                 avatar: updatedUser.avatar,
                 bio: updatedUser.bio,
                 cover: updatedUser.cover,
-                verified: updatedUser.verified,
                 online: isUserOnline(updatedUser.username)
             }
         });
@@ -1567,7 +1535,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                 avatar: user.avatar,
                 bio: user.bio,
                 cover: user.cover,
-                verified: user.verified,
+                verified: Boolean(user.verified),
                 friendCount,
                 postCount: postCountResult.rows[0].count,
                 storyCount: storyCountResult.rows[0].count,
@@ -1637,8 +1605,7 @@ app.post("/api/profile", requireAuth, async (req, res) => {
                 username,
                 avatar,
                 bio,
-                cover,
-                COALESCE(verified, FALSE) AS verified
+                cover
         `, [
             bio,
             avatar === undefined ? null : avatar,
@@ -1654,14 +1621,7 @@ app.post("/api/profile", requireAuth, async (req, res) => {
             });
         }
 
-        const row = result.rows[0];
-        const user = {
-            username: row.username,
-            avatar: row.avatar || "",
-            bio: row.bio || "",
-            cover: row.cover || "",
-            verified: Boolean(row.verified)
-        };
+        const user = result.rows[0];
 
         if (avatar !== undefined && avatar !== "") {
             io.emit("user_avatar", {
@@ -1674,8 +1634,7 @@ app.post("/api/profile", requireAuth, async (req, res) => {
             username: user.username,
             avatar: user.avatar,
             bio: user.bio,
-            cover: user.cover,
-            verified: user.verified
+            cover: user.cover
         });
 
         return res.json({
@@ -1718,7 +1677,7 @@ app.get("/api/user/:username", async (req, res) => {
                 avatar: user.avatar,
                 bio: user.bio,
                 cover: user.cover,
-                verified: user.verified,
+                verified: Boolean(user.verified),
                 online: isUserOnline(user.username)
             }
         });
@@ -1753,21 +1712,19 @@ async function getConversation(userA, userB) {
 
     const result = await pool.query(`
         SELECT
-            m.id,
-            m.sender_username AS username,
-            COALESCE(u.avatar, m.sender_avatar, '') AS avatar,
-            COALESCE(u.verified, FALSE) AS verified,
-            m.receiver_key,
-            m.text,
-            m.image,
-            m.message_time AS time,
-            m.reply_username,
-            m.reply_text,
-            m.shared_post
-        FROM messages m
-        LEFT JOIN users u ON u.username_key = m.sender_key
-        WHERE m.conversation_key = $1
-        ORDER BY m.message_time ASC
+            id,
+            sender_username AS username,
+            sender_avatar AS avatar,
+            receiver_key,
+            text,
+            image,
+            message_time AS time,
+            reply_username,
+            reply_text,
+            shared_post
+        FROM messages
+        WHERE conversation_key = $1
+        ORDER BY message_time ASC
         LIMIT 5000
     `, [key]);
 
@@ -1783,7 +1740,6 @@ async function getConversation(userA, userB) {
             id: row.id,
             username: row.username,
             avatar: row.avatar || "",
-            verified: Boolean(row.verified),
             text: row.text || "",
             image: row.image || "",
             time: Number(row.time),
@@ -1910,12 +1866,14 @@ async function attachPostMeta(posts, currentUserKey) {
                 c.author_username,
                 COALESCE(u.avatar, c.author_avatar, '') AS avatar,
                 COALESCE(u.verified, FALSE) AS verified,
+                COALESCE(ru.verified, FALSE) AS reply_to_verified,
                 c.content,
                 c.parent_id,
                 c.reply_to_username,
                 c.created_at
             FROM post_comments c
             LEFT JOIN users u ON u.username_key = c.author_key
+            LEFT JOIN users ru ON ru.username_key = LOWER(TRIM(c.reply_to_username))
             WHERE c.post_id = ANY($1::text[])
             ORDER BY c.created_at ASC
         `, [postIds]).catch(err => {
@@ -1971,6 +1929,7 @@ async function attachPostMeta(posts, currentUserKey) {
             content: c.content || "",
             parentId: c.parent_id || null,
             replyToUsername: c.reply_to_username || "",
+            replyToVerified: Boolean(c.reply_to_verified),
             createdAt: Number(c.created_at) || 0,
             mine: c.author_key === currentUserKey
         });
@@ -2443,12 +2402,14 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
                 c.author_username,
                 COALESCE(u.avatar, c.author_avatar, '') AS avatar,
                 COALESCE(u.verified, FALSE) AS verified,
+                COALESCE(ru.verified, FALSE) AS reply_to_verified,
                 c.content,
                 c.parent_id,
                 c.reply_to_username,
                 c.created_at
             FROM post_comments c
             LEFT JOIN users u ON u.username_key = c.author_key
+            LEFT JOIN users ru ON ru.username_key = LOWER(TRIM(c.reply_to_username))
             WHERE c.post_id = $1
             ORDER BY c.created_at ASC
         `, [postId]);
@@ -2465,6 +2426,7 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
                 content: c.content || "",
                 parentId: c.parent_id || null,
                 replyToUsername: c.reply_to_username || "",
+                replyToVerified: Boolean(c.reply_to_verified),
                 createdAt: Number(c.created_at) || 0,
                 mine: c.author_key === req.user.usernameKey
             }))
@@ -2511,6 +2473,7 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res) => {
             });
         }
 
+        const replyTargetUser = replyToUsername ? await getUser(replyToUsername) : null;
         const comment = {
             id: createID(),
             postId,
@@ -2520,6 +2483,7 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res) => {
             content,
             parentId,
             replyToUsername,
+            replyToVerified: Boolean(replyTargetUser?.verified),
             createdAt: now(),
             mine: true
         };
@@ -2767,7 +2731,6 @@ app.post("/api/stories", requireAuth, async (req, res) => {
             id: createID(),
             username: req.user.username,
             avatar: req.user.avatar || "",
-            verified: Boolean(req.user.verified),
             caption: text,
             text,
             image,
@@ -2808,6 +2771,7 @@ app.post("/api/stories", requireAuth, async (req, res) => {
             story.createdAt
         ]);
 
+        story.verified = Boolean(req.user.verified);
         io.emit("new_story", { ...story, mine: false });
 
         if (sharedPostId) {
@@ -3151,7 +3115,7 @@ app.get("/api/friends/:username", requireAuth, async (req, res) => {
             friends.push({
                 username: user.username,
                 avatar: user.avatar,
-                verified: user.verified,
+                verified: Boolean(user.verified),
                 online: isUserOnline(user.username)
             });
         }
@@ -3331,8 +3295,7 @@ async function getGroupMemberAvatarsMap(groupIds) {
         SELECT
             gm.group_id,
             gm.username,
-            COALESCE(u.avatar, '') AS avatar,
-            COALESCE(u.verified, FALSE) AS verified
+            COALESCE(u.avatar, '') AS avatar
         FROM group_members gm
         LEFT JOIN users u ON u.username_key = gm.user_key
         WHERE gm.group_id = ANY($1::text[])
@@ -3352,8 +3315,7 @@ async function getGroupMemberAvatarsMap(groupIds) {
         if (list.length < 15) {
             list.push({
                 username: row.username,
-                avatar: row.avatar || "",
-                verified: Boolean(row.verified)
+                avatar: row.avatar || ""
             });
         }
     }
@@ -4376,7 +4338,6 @@ io.on("connection", socket => {
             socket.emit("current_user", {
                 username: user.username,
                 avatar: user.avatar,
-                verified: user.verified,
                 online: true
             });
 
@@ -4499,7 +4460,6 @@ io.on("connection", socket => {
 
                 username: sender.username,
                 avatar: sender.avatar,
-                verified: Boolean(sender.verified),
                 text,
                 image,
 
@@ -4975,7 +4935,7 @@ io.on("connection", socket => {
                         ELSE $3
                     END
                 WHERE username_key = $4
-                RETURNING username, avatar, bio, cover, COALESCE(verified, FALSE) AS verified
+                RETURNING username, avatar, bio, cover
             `, [
                 bio,
                 avatar === undefined ? null : avatar,
@@ -4985,14 +4945,7 @@ io.on("connection", socket => {
 
             if (!result.rows.length) return;
 
-            const row = result.rows[0];
-            const user = {
-                username: row.username,
-                avatar: row.avatar || "",
-                bio: row.bio || "",
-                cover: row.cover || "",
-                verified: Boolean(row.verified)
-            };
+            const user = result.rows[0];
 
             io.emit("profile_updated", user);
 
@@ -5045,6 +4998,173 @@ app.get("/", (req, res) => {
    API 404
 ========================================================= */
 
+/* =========================================================
+   ADMIN PANEL API (QUẢN LÝ TÀI KHOẢN & TÍCH XANH)
+========================================================= */
+
+app.get("/api/admin/me", requireAdmin, (req, res) => {
+    return res.json({
+        ok: true,
+        success: true,
+        authenticated: true
+    });
+});
+
+app.post("/api/admin/login", (req, res) => {
+    const ip = getClientIp(req);
+    const limitCheck = checkAdminRateLimit(ip);
+    if (limitCheck.blocked) {
+        return res.status(429).json({
+            ok: false,
+            success: false,
+            error: `Nhập sai quá nhiều lần. Vui lòng thử lại sau ${limitCheck.waitMinutes} phút.`,
+            message: `Nhập sai quá nhiều lần. Vui lòng thử lại sau ${limitCheck.waitMinutes} phút.`
+        });
+    }
+
+    const password = typeof req.body?.password === "string"
+        ? req.body.password
+        : "";
+
+    if (!password || !safeCompareSecret(password, ADMIN_PASSWORD)) {
+        recordAdminFailedAttempt(ip);
+        return res.status(401).json({
+            ok: false,
+            success: false,
+            error: "Sai mật khẩu Admin.",
+            message: "Sai mật khẩu Admin."
+        });
+    }
+
+    adminLoginAttempts.delete(ip);
+    setAdminCookie(res, createAdminToken());
+
+    return res.json({
+        ok: true,
+        success: true,
+        message: "Đăng nhập Admin thành công."
+    });
+});
+
+app.post("/api/admin/logout", (req, res) => {
+    clearAdminCookie(res);
+    return res.json({
+        ok: true,
+        success: true
+    });
+});
+
+app.get("/api/admin/users", requireAdmin, async (req, res) => {
+    try {
+        const result = await pool.query(`
+            SELECT
+                u.username,
+                u.avatar,
+                u.bio,
+                COALESCE(u.verified, FALSE) AS verified,
+                u.created_at,
+                (
+                    SELECT COUNT(*)::int
+                    FROM friendships f
+                    WHERE f.user_a = u.username_key OR f.user_b = u.username_key
+                ) AS friend_count,
+                (
+                    SELECT COUNT(*)::int
+                    FROM posts p
+                    WHERE p.author_key = u.username_key
+                ) AS post_count
+            FROM users u
+            ORDER BY COALESCE(u.verified, FALSE) DESC, u.created_at DESC
+        `);
+
+        const users = result.rows.map(row => ({
+            username: row.username,
+            avatar: row.avatar || "",
+            bio: row.bio || "",
+            verified: Boolean(row.verified),
+            online: isUserOnline(row.username),
+            createdAt: Number(row.created_at) || 0,
+            friendCount: Number(row.friend_count) || 0,
+            postCount: Number(row.post_count) || 0
+        }));
+
+        return res.json({
+            ok: true,
+            success: true,
+            users
+        });
+    } catch (error) {
+        console.error("[ADMIN GET USERS]", error);
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            error: "Không thể tải danh sách tài khoản.",
+            message: "Không thể tải danh sách tài khoản."
+        });
+    }
+});
+
+app.post("/api/admin/users/:username/verify", requireAdmin, async (req, res) => {
+    try {
+        const key = normalizeUsername(req.params.username);
+        if (!key) {
+            return res.status(400).json({
+                ok: false,
+                success: false,
+                error: "Username không hợp lệ.",
+                message: "Username không hợp lệ."
+            });
+        }
+
+        const verified = Boolean(req.body?.verified);
+
+        const result = await pool.query(`
+            UPDATE users
+            SET verified = $1
+            WHERE username_key = $2
+            RETURNING username, avatar, bio, COALESCE(verified, FALSE) AS verified, created_at
+        `, [verified, key]);
+
+        if (!result.rows.length) {
+            return res.status(404).json({
+                ok: false,
+                success: false,
+                error: "Không tìm thấy tài khoản.",
+                message: "Không tìm thấy tài khoản."
+            });
+        }
+
+        const row = result.rows[0];
+        const updatedUser = {
+            username: row.username,
+            avatar: row.avatar || "",
+            bio: row.bio || "",
+            verified: Boolean(row.verified),
+            online: isUserOnline(row.username),
+            createdAt: Number(row.created_at) || 0
+        };
+
+        io.emit("user_verified", {
+            username: updatedUser.username,
+            verified: updatedUser.verified
+        });
+
+        return res.json({
+            ok: true,
+            success: true,
+            user: updatedUser
+        });
+    } catch (error) {
+        console.error("[ADMIN VERIFY USER]", error);
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            error: "Không thể cập nhật trạng thái tích xanh.",
+            message: "Không thể cập nhật trạng thái tích xanh."
+        });
+    }
+});
+
 app.use("/api", (req, res) => {
     return res.status(404).json({
         ok: false,
@@ -5086,7 +5206,6 @@ async function startServer() {
             console.log("======================================");
             console.log("PORT:", PORT);
             console.log("DATABASE: PostgreSQL (Persistent)");
-            console.log("VERIFIED BADGE (TÍCH XANH): ENABLED");
             console.log("SOCIAL POSTS & VIDEO: ENABLED");
             console.log("6 POST REACTIONS: ENABLED");
             console.log("NESTED COMMENTS: ENABLED");
