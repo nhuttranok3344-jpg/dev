@@ -99,6 +99,12 @@
             border-color: #3f3f46 !important;
         }
 
+        #legacyChatApp .m4-call-trigger {
+            width: 32px !important;
+            padding: 0 !important;
+            justify-content: center !important;
+        }
+
         /* =========================================================
            1. M4 CHAT (#legacyChatApp)
         ========================================================= */
@@ -298,6 +304,8 @@
             color: #fff !important;
             font-weight: 600 !important;
             cursor: pointer;
+            overflow: hidden;
+            padding: 0;
         }
 
         #legacyChatApp .user-panel-info {
@@ -361,6 +369,12 @@
             gap: 10px !important;
         }
 
+        #legacyChatApp .chat-header-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
         #legacyChatApp .chat-avatar {
             width: 32px !important;
             height: 32px !important;
@@ -370,6 +384,7 @@
             display: flex !important;
             align-items: center !important;
             justify-content: center !important;
+            overflow: hidden;
         }
 
         #legacyChatApp .chat-user-info strong {
@@ -613,7 +628,182 @@
         }
 
         /* =========================================================
-           3. RESPONSIVE MOBILE (<= 768px)
+           3. VOICE CALL MODAL — CLEAN DARK UI
+        ========================================================= */
+        .m4-call-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            background: rgba(9, 9, 11, 0.78);
+            backdrop-filter: blur(8px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+
+        .m4-call-card {
+            width: 100%;
+            max-width: 320px;
+            background: var(--m4-bg-elevated);
+            border: 1px solid var(--m4-border);
+            border-radius: 14px;
+            padding: 24px 20px 20px;
+            text-align: center;
+            box-shadow: 0 20px 45px rgba(0, 0, 0, 0.55);
+        }
+
+        .m4-call-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: var(--m4-bg-base);
+            border: 1px solid var(--m4-border);
+            color: var(--m4-text-sub);
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            margin-bottom: 18px;
+        }
+
+        .m4-call-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--m4-online);
+        }
+
+        .m4-call-avatar-wrap {
+            position: relative;
+            width: 76px;
+            height: 76px;
+            margin: 0 auto 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .m4-call-ring {
+            position: absolute;
+            inset: -6px;
+            border-radius: 50%;
+            border: 1.5px solid var(--m4-accent);
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .m4-call-card.is-ringing .m4-call-ring,
+        .m4-call-card.is-connected .m4-call-ring {
+            animation: m4CallPulse 1.8s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+        }
+
+        .m4-call-card.is-connected .m4-call-ring {
+            border-color: var(--m4-online);
+        }
+
+        @keyframes m4CallPulse {
+            0% { transform: scale(0.92); opacity: 0.7; }
+            100% { transform: scale(1.28); opacity: 0; }
+        }
+
+        .m4-call-avatar {
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            background: #27272a;
+            border: 2px solid var(--m4-border);
+            color: var(--m4-text);
+            font-size: 26px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .m4-call-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .m4-call-name {
+            margin: 0 0 4px;
+            font-size: 17px;
+            font-weight: 600;
+            color: var(--m4-text);
+        }
+
+        .m4-call-status {
+            margin: 0 0 22px;
+            font-size: 13px;
+            color: var(--m4-text-sub);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .m4-call-controls {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+        }
+
+        .m4-call-btn {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            border: 1px solid var(--m4-border);
+            background: var(--m4-bg-hover);
+            color: var(--m4-text);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+        }
+
+        .m4-call-btn:hover {
+            transform: translateY(-1px);
+            border-color: #3f3f46;
+        }
+
+        .m4-call-btn svg {
+            width: 20px;
+            height: 20px;
+        }
+
+        .m4-call-btn.is-muted {
+            background: rgba(239, 68, 68, 0.16);
+            border-color: rgba(239, 68, 68, 0.45);
+            color: #f87171;
+        }
+
+        .m4-call-btn-accept {
+            background: #10b981;
+            border-color: #10b981;
+            color: #fff;
+        }
+
+        .m4-call-btn-accept:hover {
+            background: #059669;
+            border-color: #059669;
+        }
+
+        .m4-call-btn-danger {
+            background: #ef4444;
+            border-color: #ef4444;
+            color: #fff;
+        }
+
+        .m4-call-btn-danger:hover {
+            background: #dc2626;
+            border-color: #dc2626;
+        }
+
+        /* =========================================================
+           4. RESPONSIVE MOBILE (<= 768px)
         ========================================================= */
         .mobile-back-btn {
             display: none !important;
@@ -676,7 +866,6 @@
                 display: none !important;
             }
 
-            /* 3 nút góc phải trên cùng chỉ hiện biểu tượng trên mobile */
             #socialApp .social-topbar .topbar-actions > button span:not(.m4-ico) {
                 display: none !important;
             }
@@ -1077,10 +1266,15 @@
                 </div>
             </div>
 
-            <button id="switchToSocialTop" class="m4-page-switch" type="button" title="Mở Bảng tin M4 Chat">
-                <svg class="m4-ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
-                <span>Bảng tin</span>
-            </button>
+            <div class="chat-header-actions">
+                <button id="switchToSocialTop" class="m4-page-switch" type="button" title="Mở Bảng tin M4 Chat">
+                    <svg class="m4-ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+                    <span>Bảng tin</span>
+                </button>
+                <button id="startVoiceCallBtn" class="m4-page-switch m4-call-trigger" type="button" title="Gọi thoại" hidden>
+                    <svg class="m4-ico" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                </button>
+            </div>
         </header>
 
         <section id="messages" class="messages">
@@ -1135,6 +1329,70 @@
             <p>Thành viên M4 Chat</p>
         </div>
     </aside>
+</div>
+
+
+<!-- =====================================
+     VOICE CALL MODAL
+===================================== -->
+<div id="voiceCallModal" class="m4-call-overlay hidden">
+    <div id="voiceCallCard" class="m4-call-card">
+        <div class="m4-call-badge">
+            <span class="m4-call-dot"></span>
+            <span>M4 VOICE</span>
+        </div>
+
+        <div class="m4-call-avatar-wrap">
+            <div class="m4-call-ring"></div>
+            <div id="voiceCallAvatar" class="m4-call-avatar">?</div>
+        </div>
+
+        <h3 id="voiceCallName" class="m4-call-name">Người dùng</h3>
+        <p id="voiceCallStatus" class="m4-call-status">Đang kết nối...</p>
+
+        <audio id="remoteVoiceAudio" autoplay playsinline></audio>
+
+        <!-- Điều khiển cuộc gọi đến -->
+        <div id="voiceIncomingActions" class="m4-call-controls hidden">
+            <button id="rejectVoiceBtn" class="m4-call-btn m4-call-btn-danger" type="button" title="Từ chối">
+                <svg class="m4-ico" viewBox="0 0 24 24">
+                    <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
+                    <line x1="22" y1="2" x2="2" y2="22"/>
+                </svg>
+            </button>
+            <button id="acceptVoiceBtn" class="m4-call-btn m4-call-btn-accept" type="button" title="Nghe máy">
+                <svg class="m4-ico" viewBox="0 0 24 24">
+                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+                </svg>
+            </button>
+        </div>
+
+        <!-- Điều khiển khi đang gọi / trò chuyện -->
+        <div id="voiceActiveActions" class="m4-call-controls">
+            <button id="muteVoiceBtn" class="m4-call-btn" type="button" title="Tắt / Bật Mic">
+                <svg id="micIconOn" class="m4-ico" viewBox="0 0 24 24">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                    <line x1="12" x2="12" y1="19" y2="22"/>
+                </svg>
+                <svg id="micIconOff" class="m4-ico hidden" viewBox="0 0 24 24">
+                    <line x1="2" x2="22" y1="2" y2="22"/>
+                    <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/>
+                    <path d="M5 10v2a7 7 0 0 0 12 5"/>
+                    <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/>
+                    <path d="M9 9v3a3 3 0 0 0 5.12 2.12"/>
+                    <line x1="12" x2="12" y1="19" y2="22"/>
+                </svg>
+            </button>
+
+            <button id="hangupVoiceBtn" class="m4-call-btn m4-call-btn-danger" type="button" title="Kết thúc cuộc gọi">
+                <svg class="m4-ico" viewBox="0 0 24 24">
+                    <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
+                    <line x1="22" y1="2" x2="2" y2="22"/>
+                </svg>
+            </button>
+        </div>
+    </div>
 </div>
 
 
@@ -1289,8 +1547,15 @@
 
     document.addEventListener("click", (e) => {
         const userBtn = e.target.closest(".dm-user");
-        if (userBtn && window.innerWidth <= 768) {
-            chat.classList.add("mobile-chat-open");
+        if (userBtn) {
+            const callBtn = document.getElementById("startVoiceCallBtn");
+            const targetUser = userBtn.dataset?.user?.trim();
+            if (callBtn) {
+                callBtn.hidden = !targetUser || targetUser === "Admin" || targetUser === "TroLy";
+            }
+            if (window.innerWidth <= 768) {
+                chat.classList.add("mobile-chat-open");
+            }
         }
     });
 
