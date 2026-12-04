@@ -1,4 +1,4 @@
-"use "use strict";
+"use strict";
 
 /* =========================================================
    M4 CHAT + M4 SOCIAL - APP.JS
