@@ -1564,7 +1564,9 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
 
 app.post("/api/profile", requireAuth, async (req, res) => {
     try {
-        const bio = cleanText(req.body?.bio, 500);
+        const bio = req.body?.bio !== undefined
+            ? cleanText(req.body.bio, 500)
+            : req.user.bio;
         const avatar = typeof req.body?.avatar === "string"
             ? req.body.avatar
             : undefined;
@@ -4957,6 +4959,78 @@ io.on("connection", socket => {
         } catch (error) {
             console.error("[SOCKET PROFILE]", error);
         }
+    });
+
+    /* VOICE CALL SIGNALING */
+
+    socket.on("voice_call_offer", async data => {
+        try {
+            if (!socketUsername) return;
+
+            const to = cleanUsername(data?.to);
+            if (!to || normalizeUsername(to) === normalizeUsername(socketUsername)) {
+                return;
+            }
+
+            const receiver = await getUser(to);
+            if (!receiver) {
+                socket.emit("voice_call_error", {
+                    message: "Không tìm thấy người dùng."
+                });
+                return;
+            }
+
+            if (!isUserOnline(receiver.username)) {
+                socket.emit("voice_call_unavailable", {
+                    to: receiver.username,
+                    message: `${receiver.username} hiện đang ngoại tuyến.`
+                });
+                return;
+            }
+
+            const caller = await getUser(socketUsername);
+
+            sendToUser(receiver.username, "voice_call_offer", {
+                from: caller ? caller.username : socketUsername,
+                fromAvatar: caller?.avatar || "",
+                offer: data?.offer || null
+            });
+        } catch (error) {
+            console.error("[VOICE OFFER]", error);
+        }
+    });
+
+    socket.on("voice_call_answer", data => {
+        if (!socketUsername) return;
+        const to = cleanUsername(data?.to);
+        if (!to) return;
+
+        sendToUser(to, "voice_call_answer", {
+            from: socketUsername,
+            answer: data?.answer || null
+        });
+    });
+
+    socket.on("voice_ice_candidate", data => {
+        if (!socketUsername) return;
+        const to = cleanUsername(data?.to);
+        if (!to || !data?.candidate) return;
+
+        sendToUser(to, "voice_ice_candidate", {
+            from: socketUsername,
+            candidate: data.candidate
+        });
+    });
+
+    socket.on("voice_call_end", data => {
+        if (!socketUsername) return;
+        const to = cleanUsername(data?.to);
+        if (!to) return;
+
+        sendToUser(to, "voice_call_end", {
+            from: socketUsername,
+            reason: cleanText(data?.reason || "ended", 40)
+        });
     });
 
     /* LOGOUT */
