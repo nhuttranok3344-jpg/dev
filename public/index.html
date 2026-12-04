@@ -23,6 +23,7 @@
             --m4-accent: #3b82f6;
             --m4-accent-hover: #2563eb;
             --m4-online: #10b981;
+            --m4-nitro-grad: linear-gradient(135deg, #ff73fa 0%, #5865f2 50%, #00e5ff 100%);
         }
 
         [hidden],
@@ -92,11 +93,256 @@
             cursor: pointer;
             box-shadow: none !important;
             transition: background 0.15s, border-color 0.15s;
+            text-decoration: none !important;
         }
 
         .m4-page-switch:hover {
             background: var(--m4-bg-hover) !important;
             border-color: #3f3f46 !important;
+        }
+
+        /* =========================================================
+           NITRO BUTTONS, BADGES & DISCORD AVATAR FRAMES
+        ========================================================= */
+        .m4-nitro-trigger {
+            position: relative;
+            background: linear-gradient(135deg, rgba(255, 115, 250, 0.16), rgba(88, 101, 242, 0.22)) !important;
+            border: 1px solid rgba(255, 115, 250, 0.42) !important;
+            color: #f5d0fe !important;
+            transition: transform 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+        }
+
+        .m4-nitro-trigger:hover {
+            border-color: #ff73fa !important;
+            box-shadow: 0 0 14px rgba(255, 115, 250, 0.35) !important;
+            color: #ffffff !important;
+        }
+
+        .m4-nitro-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 1px 6px;
+            margin-left: 5px;
+            border-radius: 999px;
+            font-size: 9.5px;
+            font-weight: 800;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            background: var(--m4-nitro-grad);
+            color: #ffffff;
+            vertical-align: middle;
+            line-height: 1.4;
+            box-shadow: 0 0 8px rgba(255, 115, 250, 0.35);
+            flex-shrink: 0;
+        }
+
+        .m4-nitro-settings-banner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 14px;
+            margin-bottom: 14px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, rgba(255, 115, 250, 0.12), rgba(88, 101, 242, 0.16));
+            border: 1px solid rgba(255, 115, 250, 0.38);
+        }
+
+        .m4-nitro-settings-banner strong {
+            display: block;
+            font-size: 13.5px;
+            color: #fdf4ff;
+        }
+
+        .m4-nitro-settings-banner small {
+            display: block;
+            font-size: 12px;
+            color: #d8b4fe;
+            margin-top: 2px;
+        }
+
+        .m4-nitro-settings-btn {
+            padding: 7px 12px;
+            border-radius: 7px;
+            background: var(--m4-nitro-grad);
+            color: #fff;
+            font-size: 12px;
+            font-weight: 700;
+            text-decoration: none;
+            white-space: nowrap;
+            box-shadow: 0 4px 12px rgba(88, 101, 242, 0.35);
+        }
+
+        /* Avatar Frame Base */
+        .m4-has-frame {
+            position: relative !important;
+            overflow: visible !important;
+            z-index: 1;
+        }
+
+        .m4-has-frame > img:not(.m4-frame-overlay-img) {
+            width: 100%;
+            height: 100%;
+            border-radius: 50% !important;
+            object-fit: cover;
+            display: block;
+        }
+
+        .m4-frame-overlay-img {
+            position: absolute;
+            inset: -20%;
+            width: 140%;
+            height: 140%;
+            max-width: none !important;
+            max-height: none !important;
+            object-fit: contain;
+            pointer-events: none;
+            z-index: 4;
+            border-radius: 0 !important;
+        }
+
+        @keyframes m4NitroSpin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        @keyframes m4NitroPulseGlow {
+            0%, 100% { opacity: 0.72; transform: scale(1); }
+            50% { opacity: 1; transform: scale(1.06); }
+        }
+
+        /* 1. Discord Nitro Classic Iridescent Ring */
+        .m4-has-frame[data-nitro-frame="discord_nitro"]::before {
+            content: "";
+            position: absolute;
+            inset: -3.5px;
+            border-radius: 50%;
+            padding: 2.5px;
+            background: conic-gradient(from 0deg, #ff73fa, #5865f2, #00e5ff, #ff73fa);
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            animation: m4NitroSpin 3s linear infinite;
+            pointer-events: none;
+            z-index: 3;
+        }
+
+        .m4-has-frame[data-nitro-frame="discord_nitro"]::after {
+            content: "";
+            position: absolute;
+            inset: -4px;
+            border-radius: 50%;
+            box-shadow: 0 0 11px rgba(255, 115, 250, 0.55), 0 0 16px rgba(88, 101, 242, 0.4);
+            animation: m4NitroPulseGlow 2.4s ease-in-out infinite;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        /* 2. Cyber Pulse */
+        .m4-has-frame[data-nitro-frame="cyber_pulse"]::before {
+            content: "";
+            position: absolute;
+            inset: -3.5px;
+            border-radius: 50%;
+            padding: 2.5px;
+            background: conic-gradient(from 90deg, #00f5d4, #00bbf9, #3b82f6, transparent 75%, #00f5d4);
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            animation: m4NitroSpin 2.2s linear infinite;
+            pointer-events: none;
+            z-index: 3;
+        }
+
+        .m4-has-frame[data-nitro-frame="cyber_pulse"]::after {
+            content: "";
+            position: absolute;
+            inset: -3px;
+            border-radius: 50%;
+            box-shadow: 0 0 12px rgba(0, 245, 212, 0.55);
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        /* 3. Solar Flare */
+        .m4-has-frame[data-nitro-frame="solar_flare"]::before {
+            content: "";
+            position: absolute;
+            inset: -3.5px;
+            border-radius: 50%;
+            padding: 2.5px;
+            background: conic-gradient(from 0deg, #facc15, #f97316, #ef4444, #facc15);
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            animation: m4NitroSpin 2.8s linear infinite;
+            pointer-events: none;
+            z-index: 3;
+        }
+
+        .m4-has-frame[data-nitro-frame="solar_flare"]::after {
+            content: "";
+            position: absolute;
+            inset: -4px;
+            border-radius: 50%;
+            box-shadow: 0 0 12px rgba(249, 115, 22, 0.6);
+            animation: m4NitroPulseGlow 2s ease-in-out infinite;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        /* 4. Matrix Orbit */
+        .m4-has-frame[data-nitro-frame="matrix_orbit"]::before {
+            content: "";
+            position: absolute;
+            inset: -3.5px;
+            border-radius: 50%;
+            padding: 2.5px;
+            background: conic-gradient(from 45deg, #10b981, #a3e635, #059669, transparent 70%, #10b981);
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            animation: m4NitroSpin 2.5s linear infinite;
+            pointer-events: none;
+            z-index: 3;
+        }
+
+        .m4-has-frame[data-nitro-frame="matrix_orbit"]::after {
+            content: "";
+            position: absolute;
+            inset: -3px;
+            border-radius: 50%;
+            box-shadow: 0 0 11px rgba(16, 185, 129, 0.55);
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        /* 5. Void Lightning */
+        .m4-has-frame[data-nitro-frame="void_lightning"]::before {
+            content: "";
+            position: absolute;
+            inset: -3.5px;
+            border-radius: 50%;
+            padding: 2.5px;
+            background: conic-gradient(from 180deg, #a855f7, #ec4899, #6366f1, #f43f5e, #a855f7);
+            -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+            -webkit-mask-composite: xor;
+            mask-composite: exclude;
+            animation: m4NitroSpin 1.9s linear infinite;
+            pointer-events: none;
+            z-index: 3;
+        }
+
+        .m4-has-frame[data-nitro-frame="void_lightning"]::after {
+            content: "";
+            position: absolute;
+            inset: -4px;
+            border-radius: 50%;
+            box-shadow: 0 0 13px rgba(168, 85, 247, 0.65);
+            animation: m4NitroPulseGlow 1.8s ease-in-out infinite;
+            pointer-events: none;
+            z-index: 2;
         }
 
         #legacyChatApp .m4-call-trigger {
@@ -151,6 +397,7 @@
             justify-content: center !important;
             cursor: pointer;
             box-shadow: none !important;
+            text-decoration: none !important;
         }
 
         #legacyChatApp .server-icon:hover,
@@ -162,6 +409,9 @@
 
         #legacyChatApp .server-bottom {
             margin-top: auto !important;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
         }
 
         #legacyChatApp .dm-sidebar {
@@ -195,6 +445,7 @@
             justify-content: center !important;
             cursor: pointer;
             box-shadow: none !important;
+            text-decoration: none !important;
         }
 
         #legacyChatApp .header-add:hover {
@@ -306,6 +557,7 @@
             cursor: pointer;
             overflow: hidden;
             padding: 0;
+            flex-shrink: 0;
         }
 
         #legacyChatApp .user-panel-info {
@@ -337,6 +589,8 @@
             align-items: center !important;
             justify-content: center !important;
             cursor: pointer;
+            text-decoration: none !important;
+            flex-shrink: 0;
         }
 
         #legacyChatApp .user-panel-button:hover {
@@ -524,7 +778,8 @@
             flex-shrink: 0;
         }
 
-        #socialApp .topbar-actions button {
+        #socialApp .topbar-actions button,
+        #socialApp .topbar-actions a {
             width: 32px !important;
             height: 32px !important;
             border-radius: 6px !important;
@@ -536,6 +791,7 @@
             justify-content: center !important;
             cursor: pointer;
             box-shadow: none !important;
+            text-decoration: none !important;
         }
 
         #socialApp .social-layout {
@@ -554,6 +810,7 @@
 
         #socialApp .social-nav-item,
         #socialApp #openChatShortcut,
+        #socialApp #openNitroSocialShortcut,
         #socialApp #openSettingsShortcut {
             width: 100% !important;
             height: 36px !important;
@@ -569,11 +826,13 @@
             cursor: pointer;
             margin-bottom: 2px !important;
             box-shadow: none !important;
+            text-decoration: none !important;
         }
 
         #socialApp .social-nav-item:hover,
         #socialApp .social-nav-item.active,
         #socialApp #openChatShortcut:hover,
+        #socialApp #openNitroSocialShortcut:hover,
         #socialApp #openSettingsShortcut:hover {
             background: var(--m4-bg-elevated) !important;
             color: var(--m4-text) !important;
@@ -805,7 +1064,8 @@
         /* =========================================================
            4. RESPONSIVE MOBILE (<= 768px)
         ========================================================= */
-        .mobile-back-btn {
+        .mobile-back-btn,
+        .mobile-dm-feed-btn {
             display: none !important;
         }
 
@@ -827,6 +1087,10 @@
             #legacyChatApp .dm-sidebar {
                 width: 100vw !important;
                 border-right: none !important;
+            }
+
+            #legacyChatApp .mobile-dm-feed-btn {
+                display: inline-flex !important;
             }
 
             #legacyChatApp .chat {
@@ -862,15 +1126,18 @@
             #socialApp .sidebar-section-label,
             #socialApp .social-sidebar-footer,
             #socialApp #openChatShortcut,
+            #socialApp #openNitroSocialShortcut,
             #socialApp #openSettingsShortcut {
                 display: none !important;
             }
 
-            #socialApp .social-topbar .topbar-actions > button span:not(.m4-ico) {
+            #socialApp .social-topbar .topbar-actions > button span:not(.m4-ico),
+            #socialApp .social-topbar .topbar-actions > a span:not(.m4-ico) {
                 display: none !important;
             }
 
-            #socialApp .social-topbar .topbar-actions > button {
+            #socialApp .social-topbar .topbar-actions > button,
+            #socialApp .social-topbar .topbar-actions > a {
                 width: 34px !important;
                 height: 34px !important;
                 min-width: 34px !important;
@@ -940,6 +1207,9 @@
         </div>
 
         <div class="topbar-actions">
+            <a href="/nitro.html" class="m4-nitro-trigger" title="Ví & M4 Nitro">
+                <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </a>
             <button id="socialNotificationButton" type="button" title="Thông báo">
                 <svg class="m4-ico" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
             </button>
@@ -1001,6 +1271,11 @@
                 <svg class="m4-ico" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
                 <span>M4 Chat</span>
             </button>
+
+            <a id="openNitroSocialShortcut" href="/nitro.html" class="m4-nitro-trigger">
+                <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>M4 Nitro & Ví</span>
+            </a>
 
             <button id="openSettingsShortcut" type="button">
                 <svg class="m4-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -1081,7 +1356,10 @@
                             <span id="socialProfileFriendCount">0 bạn bè</span>
                         </div>
                     </div>
-                    <button id="editProfileButton" type="button">Chỉnh sửa hồ sơ</button>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <a href="/nitro.html" class="m4-page-switch m4-nitro-trigger">Khung Avatar & Nitro</a>
+                        <button id="editProfileButton" type="button">Chỉnh sửa hồ sơ</button>
+                    </div>
                 </div>
 
                 <div class="profile-post-heading">
@@ -1158,9 +1436,9 @@
                     <span>Cộng đồng M4 Chat</span>
                 </div>
                 <div class="trend-item">
-                    <small>Khoảnh khắc</small>
-                    <b>#MyMoment</b>
-                    <span>Kết nối mỗi ngày</span>
+                    <small>Đặc quyền</small>
+                    <b>#M4Nitro</b>
+                    <span>Khung Avatar động kiểu Discord</span>
                 </div>
             </div>
         </aside>
@@ -1191,6 +1469,10 @@
             <svg class="m4-ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
         </button>
 
+        <a class="server-icon m4-nitro-trigger" id="openNitroFromServerBar" href="/nitro.html" title="M4 Nitro & Ví">
+            <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        </a>
+
         <div class="server-bottom">
             <button class="server-icon" id="chatSettingsShortcut" type="button" title="Cài đặt">
                 <svg class="m4-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -1202,6 +1484,12 @@
         <div class="dm-header">
             <strong>M4 Chat</strong>
             <div style="display:flex;gap:6px;align-items:center;">
+                <button id="mobileDmFeedBtn" class="header-add mobile-dm-feed-btn" type="button" title="Bảng tin">
+                    <svg class="m4-ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+                </button>
+                <a href="/nitro.html" class="header-add m4-nitro-trigger" title="Ví & M4 Nitro">
+                    <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                </a>
                 <button id="openAddFriend" class="header-add" type="button" title="Thêm bạn">
                     <svg class="m4-ico" viewBox="0 0 24 24"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></svg>
                 </button>
@@ -1244,6 +1532,9 @@
                 <strong id="usernameText">Đang tải...</strong>
                 <span>● Online</span>
             </div>
+            <a href="/nitro.html" id="openNitroPanelBtn" class="user-panel-button m4-nitro-trigger" title="M4 Nitro & Ví">
+                <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </a>
             <button id="soundButton" class="user-panel-button" type="button" title="Âm thanh">
                 <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
             </button>
@@ -1267,6 +1558,10 @@
             </div>
 
             <div class="chat-header-actions">
+                <a href="/nitro.html" class="m4-page-switch m4-nitro-trigger" title="Ví & M4 Nitro">
+                    <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                    <span>Nitro</span>
+                </a>
                 <button id="switchToSocialTop" class="m4-page-switch" type="button" title="Mở Bảng tin M4 Chat">
                     <svg class="m4-ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
                     <span>Bảng tin</span>
@@ -1429,6 +1724,7 @@
             <button class="settings-tab" data-page="appearance" type="button">Giao diện</button>
             <button class="settings-tab" data-page="avatar" type="button">Avatar</button>
             <button class="settings-tab" data-page="sound" type="button">Âm thanh</button>
+            <a href="/nitro.html" class="settings-tab m4-nitro-trigger" style="text-decoration:none;text-align:left;margin-top:4px;">M4 Nitro & Ví</a>
             <button id="logoutButton" class="logout-button" type="button">Đăng xuất</button>
         </aside>
 
@@ -1439,9 +1735,18 @@
                     <div id="accountAvatar" class="account-avatar">M</div>
                     <div>
                         <strong id="accountUsername">Đang tải...</strong>
-                        <span>Tài khoản M4 Chat</span>
+                        <span id="accountNitroStatus">Tài khoản M4 Chat</span>
                     </div>
                 </div>
+
+                <div class="m4-nitro-settings-banner">
+                    <div>
+                        <strong>M4 Nitro & Khung viền Avatar</strong>
+                        <small id="settingsNitroSummary">Mở ví số dư, kích hoạt Nitro & chọn khung hiệu ứng Discord.</small>
+                    </div>
+                    <a href="/nitro.html" class="m4-nitro-settings-btn">Mở Nitro</a>
+                </div>
+
                 <div class="setting-item">
                     <div>
                         <strong>Username</strong>
@@ -1472,7 +1777,10 @@
             <div id="page-avatar" class="settings-page hidden">
                 <h2>Avatar</h2>
                 <div id="settingsAvatar" class="settings-avatar">M</div>
-                <label for="avatarUpload" class="upload-button">Tải ảnh lên</label>
+                <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px;">
+                    <label for="avatarUpload" class="upload-button">Tải ảnh lên</label>
+                    <a href="/nitro.html" class="m4-page-switch m4-nitro-trigger">Chọn khung viền Nitro</a>
+                </div>
                 <input id="avatarUpload" type="file" accept="image/jpeg,image/png,image/webp" hidden>
             </div>
 
@@ -1563,6 +1871,10 @@
         chat.classList.remove("mobile-chat-open");
     });
 
+    document.getElementById("mobileDmFeedBtn")?.addEventListener("click", () => {
+        showSocialView("feed");
+    });
+
     document.querySelectorAll("#socialApp [data-social-view]").forEach(button => {
         button.addEventListener("click", () => showSocialView(button.dataset.socialView));
     });
@@ -1593,6 +1905,282 @@
 
     social.hidden = true;
     chat.hidden = false;
+})();
+</script>
+
+<!-- =========================================================
+     M4 NITRO & AVATAR FRAME REALTIME ENGINE
+========================================================= -->
+<script>
+"use strict";
+
+(() => {
+    const PRESETS = new Set([
+        "discord_nitro",
+        "cyber_pulse",
+        "solar_flare",
+        "matrix_orbit",
+        "void_lightning"
+    ]);
+
+    const TIER_LABELS = {
+        basic: "NITRO BASIC",
+        boost: "NITRO",
+        ultra: "NITRO ULTRA"
+    };
+
+    const userNitroMap = new Map();
+    let currentMeUsername = "";
+
+    function norm(name) {
+        return String(name || "").trim().toLowerCase();
+    }
+
+    function setUserNitro(username, nitroTier, avatarFrame) {
+        const key = norm(username);
+        if (!key) return;
+        const tier = nitroTier && nitroTier !== "none" ? String(nitroTier) : "none";
+        const frame = tier === "none" ? "none" : (avatarFrame || "none");
+        userNitroMap.set(key, { nitroTier: tier, avatarFrame: frame });
+    }
+
+    function getUserNitro(username) {
+        return userNitroMap.get(norm(username)) || { nitroTier: "none", avatarFrame: "none" };
+    }
+
+    function applyFrameToAvatarEl(avatarEl, username) {
+        if (!avatarEl || !username) return;
+        const state = getUserNitro(username);
+        const frame = state.avatarFrame;
+
+        if (!frame || frame === "none") {
+            avatarEl.classList.remove("m4-has-frame");
+            avatarEl.removeAttribute("data-nitro-frame");
+            const oldOverlay = avatarEl.querySelector(".m4-frame-overlay-img");
+            if (oldOverlay) oldOverlay.remove();
+            return;
+        }
+
+        avatarEl.classList.add("m4-has-frame");
+
+        if (PRESETS.has(frame)) {
+            avatarEl.setAttribute("data-nitro-frame", frame);
+            const oldOverlay = avatarEl.querySelector(".m4-frame-overlay-img");
+            if (oldOverlay) oldOverlay.remove();
+        } else if (/^(https?:\/\/|data:image\/)/i.test(frame)) {
+            avatarEl.setAttribute("data-nitro-frame", "custom");
+            let overlay = avatarEl.querySelector(".m4-frame-overlay-img");
+            if (!overlay) {
+                overlay = document.createElement("img");
+                overlay.className = "m4-frame-overlay-img";
+                overlay.alt = "";
+                avatarEl.appendChild(overlay);
+            }
+            if (overlay.src !== frame) {
+                overlay.src = frame;
+            }
+        }
+    }
+
+    function applyBadgeToNameEl(nameEl, username) {
+        if (!nameEl || !username) return;
+        const state = getUserNitro(username);
+        const existing = nameEl.querySelector(".m4-nitro-pill");
+
+        if (!state.nitroTier || state.nitroTier === "none") {
+            if (existing) existing.remove();
+            return;
+        }
+
+        const label = TIER_LABELS[state.nitroTier] || "NITRO";
+        if (existing) {
+            if (existing.textContent !== label) existing.textContent = label;
+            return;
+        }
+
+        const badge = document.createElement("span");
+        badge.className = "m4-nitro-pill";
+        badge.textContent = label;
+        nameEl.appendChild(badge);
+    }
+
+    function extractPureName(el) {
+        if (!el) return "";
+        const clone = el.cloneNode(true);
+        clone.querySelectorAll(".m4-nitro-pill, svg, span.verified-badge").forEach(n => n.remove());
+        return clone.textContent.replace(/^@/, "").trim();
+    }
+
+    function syncAllAvatars() {
+        const myName = currentMeUsername || extractPureName(document.getElementById("usernameText"));
+
+        if (myName && myName !== "Đang tải...") {
+            [
+                "userAvatar",
+                "socialSidebarAvatar",
+                "composerAvatar",
+                "accountAvatar",
+                "settingsAvatar"
+            ].forEach(id => applyFrameToAvatarEl(document.getElementById(id), myName));
+
+            ["usernameText", "socialSidebarName", "accountUsername"].forEach(id => {
+                applyBadgeToNameEl(document.getElementById(id), myName);
+            });
+
+            const myState = getUserNitro(myName);
+            const accStatus = document.getElementById("accountNitroStatus");
+            const summaryEl = document.getElementById("settingsNitroSummary");
+            if (accStatus) {
+                accStatus.textContent = myState.nitroTier !== "none"
+                    ? `Thành viên ${TIER_LABELS[myState.nitroTier] || "M4 NITRO"}`
+                    : "Tài khoản M4 Chat";
+            }
+            if (summaryEl && myState.nitroTier !== "none") {
+                summaryEl.textContent = `Đang kích hoạt ${TIER_LABELS[myState.nitroTier] || "M4 NITRO"} — Bấm để đổi khung viền.`;
+            }
+        }
+
+        // Chat header & right profile panel
+        const activeChatUser = extractPureName(document.getElementById("channelName"));
+        if (activeChatUser && activeChatUser !== "Chọn một người") {
+            applyFrameToAvatarEl(document.getElementById("chatUserAvatar"), activeChatUser);
+            applyBadgeToNameEl(document.getElementById("channelName"), activeChatUser);
+        }
+
+        const privateUser = extractPureName(document.getElementById("privateUsername"));
+        if (privateUser && privateUser !== "Chưa chọn") {
+            applyFrameToAvatarEl(document.getElementById("privateAvatar"), privateUser);
+            applyBadgeToNameEl(document.getElementById("privateUsername"), privateUser);
+        }
+
+        // Social profile view
+        const profileViewUser = extractPureName(document.getElementById("socialProfileName"));
+        if (profileViewUser && profileViewUser !== "Tài khoản của bạn") {
+            applyFrameToAvatarEl(document.getElementById("socialProfileAvatar"), profileViewUser);
+            applyBadgeToNameEl(document.getElementById("socialProfileName"), profileViewUser);
+        }
+
+        // DM friend items
+        document.querySelectorAll("#legacyChatApp .dm-user").forEach(btn => {
+            const u = btn.dataset?.user || extractPureName(btn.querySelector("strong"));
+            if (!u) return;
+            applyFrameToAvatarEl(btn.querySelector(".dm-avatar"), u);
+            applyBadgeToNameEl(btn.querySelector("strong"), u);
+        });
+
+        // Social feed posts, comments, stories, friend cards
+        document.querySelectorAll("#socialApp .post-card, #socialApp .social-post-card, #socialApp article").forEach(card => {
+            const authorEl = card.querySelector(".post-author, .author-name, strong");
+            const avatarEl = card.querySelector(".post-avatar, .social-avatar, .avatar");
+            const u = extractPureName(authorEl);
+            if (u && avatarEl) {
+                applyFrameToAvatarEl(avatarEl, u);
+                applyBadgeToNameEl(authorEl, u);
+            }
+        });
+
+        document.querySelectorAll("#socialApp .story-card, #socialApp .story-item, #socialApp .comment-item").forEach(item => {
+            const authorEl = item.querySelector("strong, .story-author, .comment-author");
+            const avatarEl = item.querySelector(".social-avatar, .story-avatar, .comment-avatar, .avatar");
+            const u = extractPureName(authorEl);
+            if (u && avatarEl) {
+                applyFrameToAvatarEl(avatarEl, u);
+            }
+        });
+    }
+
+    function ingestPayload(data) {
+        if (!data || typeof data !== "object") return;
+
+        if (data.user && data.user.username) {
+            if (data.authenticated) currentMeUsername = data.user.username;
+            setUserNitro(data.user.username, data.user.nitroTier, data.user.avatarFrame);
+        }
+        if (data.profile && data.profile.username) {
+            setUserNitro(data.profile.username, data.profile.nitroTier, data.profile.avatarFrame);
+            (data.profile.posts || []).forEach(p => setUserNitro(p.username, p.nitroTier, p.avatarFrame));
+            (data.profile.reposts || []).forEach(p => setUserNitro(p.username, p.nitroTier, p.avatarFrame));
+            (data.profile.likedVideos || []).forEach(p => setUserNitro(p.username, p.nitroTier, p.avatarFrame));
+        }
+        if (Array.isArray(data.posts)) {
+            data.posts.forEach(p => {
+                setUserNitro(p.username, p.nitroTier, p.avatarFrame);
+                (p.comments || []).forEach(c => setUserNitro(c.username, c.nitroTier, c.avatarFrame));
+            });
+        }
+        if (Array.isArray(data.stories)) {
+            data.stories.forEach(s => setUserNitro(s.username, s.nitroTier, s.avatarFrame));
+        }
+        if (Array.isArray(data.friends)) {
+            data.friends.forEach(f => setUserNitro(f.username, f.nitroTier, f.avatarFrame));
+        }
+        if (Array.isArray(data.members)) {
+            data.members.forEach(m => setUserNitro(m.username, m.nitroTier, m.avatarFrame));
+        }
+    }
+
+    // Intercept API responses from app.js transparently
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+        const res = await origFetch(...args);
+        try {
+            const url = typeof args[0] === "string" ? args[0] : (args[0]?.url || "");
+            if (url.startsWith("/api/")) {
+                res.clone().json().then(json => {
+                    ingestPayload(json);
+                    syncAllAvatars();
+                }).catch(() => {});
+            }
+        } catch {}
+        return res;
+    };
+
+    // Bootstrap /api/me & realtime socket listener
+    async function bootstrapNitro() {
+        try {
+            const res = await origFetch("/api/me", { credentials: "include" });
+            if (res.ok) {
+                const json = await res.json();
+                ingestPayload(json);
+                syncAllAvatars();
+            }
+        } catch {}
+
+        if (typeof window.io === "function") {
+            try {
+                const nitroSocket = window.io({ withCredentials: true });
+                nitroSocket.on("user_nitro_updated", payload => {
+                    if (payload?.username) {
+                        setUserNitro(payload.username, payload.nitroTier, payload.avatarFrame);
+                        syncAllAvatars();
+                    }
+                });
+            } catch {}
+        }
+    }
+
+    let syncTimer = null;
+    const observer = new MutationObserver(() => {
+        if (syncTimer) return;
+        syncTimer = setTimeout(() => {
+            syncTimer = null;
+            syncAllAvatars();
+        }, 120);
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    window.M4NitroEngine = {
+        setUserNitro,
+        getUserNitro,
+        syncAllAvatars
+    };
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", bootstrapNitro);
+    } else {
+        bootstrapNitro();
+    }
 })();
 </script>
 
