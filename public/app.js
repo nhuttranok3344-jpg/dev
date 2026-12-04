@@ -1,4 +1,4 @@
-"use strict";
+"use "use strict";
 
 /* =========================================================
    M4 CHAT + M4 SOCIAL - APP.JS
@@ -217,6 +217,8 @@ document.addEventListener("DOMContentLoaded", () => {
     /* =====================================================
        WEBRTC VOICE CALL (SYNCED WITH SERVER.JS)
     ===================================================== */
+
+    const avatarCache = new Map();
 
     const VOICE_ICE_SERVERS = [
         { urls: "stun:stun.l.google.com:19302" },
@@ -920,7 +922,7 @@ document.addEventListener("DOMContentLoaded", () => {
             #m4VoiceCallModal {
                 position: fixed;
                 inset: 0;
-                z-index: 10060;
+                z-index: 99999;
                 display: none;
                 align-items: center;
                 justify-content: center;
@@ -5464,6 +5466,11 @@ document.addEventListener("DOMContentLoaded", () => {
             );
 
             friends = Array.isArray(data.friends) ? data.friends : [];
+            friends.forEach(f => {
+                if (f?.username && f?.avatar) {
+                    avatarCache.set(normalize(f.username), f.avatar);
+                }
+            });
             if (typeof data.friendCount === "number") {
                 currentUser.friendCount = data.friendCount;
             }
@@ -6131,6 +6138,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     function updateUserAvatar(username, avatar) {
         if (!username) return;
+        if (avatar) avatarCache.set(normalize(username), avatar);
 
         document.querySelectorAll(".dm-user").forEach(element => {
             if (normalize(element.dataset.user) !== normalize(username)) return;
