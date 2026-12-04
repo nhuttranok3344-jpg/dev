@@ -215,6 +215,592 @@ document.addEventListener("DOMContentLoaded", () => {
     let sharePostModalEl = null;
 
     /* =====================================================
+       WEBRTC VOICE CALL (SYNCED WITH SERVER.JS)
+    ===================================================== */
+
+    const VOICE_ICE_SERVERS = [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" },
+        { urls: "stun:stun2.l.google.com:19302" }
+    ];
+
+    const voiceCallState = {
+        status: "idle", // idle | outgoing | incoming | connecting | connected
+        peerUsername: "",
+        peerAvatar: "",
+        pc: null,
+        localStream: null,
+        remoteStream: null,
+        pendingOffer: null,
+        pendingCandidates: [],
+        muted: false,
+        speakerMuted: false,
+        startedAt: 0,
+        timerInterval: null,
+        noAnswerTimeout: null,
+        ringtoneInterval: null
+    };
+
+    let voiceCallButtonEl = null;
+    let voiceCallModalEl = null;
+    let remoteAudioEl = null;
+
+    function formatCallDuration(seconds) {
+        const mins = Math.floor(seconds / 60);
+        const secs = seconds % 60;
+        return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
+
+    function stopVoiceRingtone() {
+        if (voiceCallState.ringtoneInterval) {
+            clearInterval(voiceCallState.ringtoneInterval);
+            voiceCallState.ringtoneInterval = null;
+        }
+    }
+
+    function playVoiceToneBurst(freqA = 440, freqB = 480, durationSec = 0.38) {
+        if (!soundEnabled) return;
+        try {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            const ctx = new AudioCtx();
+            const now = ctx.currentTime;
+
+            const osc1 = ctx.createOscillator();
+            const osc2 = ctx.createOscillator();
+            const gain = ctx.createGain();
+
+            osc1.type = "sine";
+            osc2.type = "sine";
+            osc1.frequency.setValueAtTime(freqA, now);
+            osc2.frequency.setValueAtTime(freqB, now);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.exponentialRampToValueAtTime(0.055, now + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+
+            osc1.connect(gain);
+            osc2.connect(gain);
+            gain.connect(ctx.destination);
+
+            osc1.start(now);
+            osc2.start(now);
+            osc1.stop(now + durationSec + 0.02);
+            osc2.stop(now + durationSec + 0.02);
+
+            setTimeout(() => {
+                ctx.close().catch(() => {});
+            }, Math.ceil((durationSec + 0.1) * 1000));
+        } catch {}
+    }
+
+    function startVoiceRingtone(mode) {
+        stopVoiceRingtone();
+        if (mode === "incoming") {
+            playVoiceToneBurst(523.25, 659.25, 0.42);
+            voiceCallState.ringtoneInterval = setInterval(() => {
+                playVoiceToneBurst(523.25, 659.25, 0.42);
+            }, 1800);
+        } else if (mode === "outgoing") {
+            playVoiceToneBurst(425, 425, 0.45);
+            voiceCallState.ringtoneInterval = setInterval(() => {
+                playVoiceToneBurst(425, 425, 0.45);
+            }, 2600);
+        }
+    }
+
+    function ensureVoiceCallUI() {
+        if (!remoteAudioEl) {
+            remoteAudioEl = document.getElementById("m4RemoteAudio");
+            if (!remoteAudioEl) {
+                remoteAudioEl = document.createElement("audio");
+                remoteAudioEl.id = "m4RemoteAudio";
+                remoteAudioEl.autoplay = true;
+                remoteAudioEl.playsInline = true;
+                document.body.appendChild(remoteAudioEl);
+            }
+        }
+
+        if (!voiceCallButtonEl) {
+            voiceCallButtonEl = document.getElementById("voiceCallButton");
+            if (!voiceCallButtonEl) {
+                const header = document.querySelector(".chat-header");
+                const switchBtn = document.getElementById("switchToSocialTop");
+                if (header) {
+                    const btn = document.createElement("button");
+                    btn.id = "voiceCallButton";
+                    btn.type = "button";
+                    btn.className = "m4-voice-call-btn";
+                    btn.title = "Gọi thoại";
+                    btn.disabled = true;
+                    btn.innerHTML = `
+                        <svg viewBox="0 0 24 24">
+                            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+                        </svg>
+                        <span>Gọi thoại</span>
+                    `;
+                    btn.addEventListener("click", () => {
+                        if (!currentChatUser?.username) return;
+                        startVoiceCall(currentChatUser);
+                    });
+
+                    if (switchBtn && switchBtn.parentNode === header) {
+                        header.insertBefore(btn, switchBtn);
+                    } else {
+                        header.appendChild(btn);
+                    }
+                    voiceCallButtonEl = btn;
+                }
+            }
+        }
+
+        if (!voiceCallModalEl) {
+            voiceCallModalEl = document.getElementById("m4VoiceCallModal");
+            if (!voiceCallModalEl) {
+                const modal = document.createElement("div");
+                modal.id = "m4VoiceCallModal";
+                modal.innerHTML = `
+                    <div class="m4-call-card">
+                        <div id="m4CallAvatar" class="m4-call-avatar-wrap">?</div>
+                        <div id="m4CallPeerName" class="m4-call-peer-name">Người dùng</div>
+                        <div id="m4CallStatus" class="m4-call-status">Đang kết nối...</div>
+                        <div id="m4CallActions" class="m4-call-actions"></div>
+                    </div>
+                `;
+                document.body.appendChild(modal);
+                voiceCallModalEl = modal;
+            }
+        }
+    }
+
+    function updateVoiceCallButtonState() {
+        ensureVoiceCallUI();
+        if (!voiceCallButtonEl) return;
+
+        if (!currentChatUser?.username) {
+            voiceCallButtonEl.disabled = true;
+            voiceCallButtonEl.title = "Chọn một người để gọi thoại";
+            return;
+        }
+
+        voiceCallButtonEl.disabled = false;
+        voiceCallButtonEl.title = currentChatUser.online
+            ? `Gọi thoại cho ${currentChatUser.username}`
+            : `${currentChatUser.username} đang ngoại tuyến`;
+    }
+
+    function renderVoiceCallModal() {
+        ensureVoiceCallUI();
+        if (!voiceCallModalEl) return;
+
+        if (voiceCallState.status === "idle") {
+            voiceCallModalEl.classList.remove("active");
+            return;
+        }
+
+        voiceCallModalEl.classList.add("active");
+
+        const avatarEl = document.getElementById("m4CallAvatar");
+        const nameEl = document.getElementById("m4CallPeerName");
+        const statusEl = document.getElementById("m4CallStatus");
+        const actionsEl = document.getElementById("m4CallActions");
+
+        const peerName = voiceCallState.peerUsername || "Người dùng";
+        const verified = isUserVerified(peerName);
+
+        if (avatarEl) {
+            const isRinging =
+                voiceCallState.status === "outgoing" ||
+                voiceCallState.status === "incoming";
+            avatarEl.classList.toggle("ringing", isRinging);
+            setAvatarElement(
+                avatarEl,
+                voiceCallState.peerAvatar || getInitial(peerName),
+                peerName
+            );
+        }
+
+        if (nameEl) {
+            nameEl.innerHTML = renderUsernameWithBadge(peerName, verified);
+        }
+
+        if (statusEl) {
+            statusEl.classList.toggle("connected", voiceCallState.status === "connected");
+            if (voiceCallState.status === "outgoing") {
+                statusEl.textContent = "Đang đổ chuông...";
+            } else if (voiceCallState.status === "incoming") {
+                statusEl.textContent = "Cuộc gọi thoại đến...";
+            } else if (voiceCallState.status === "connecting") {
+                statusEl.textContent = "Đang kết nối âm thanh...";
+            } else if (voiceCallState.status === "connected") {
+                const elapsed = voiceCallState.startedAt
+                    ? Math.max(0, Math.floor((Date.now() - voiceCallState.startedAt) / 1000))
+                    : 0;
+                statusEl.textContent = formatCallDuration(elapsed);
+            }
+        }
+
+        if (!actionsEl) return;
+
+        if (voiceCallState.status === "incoming") {
+            actionsEl.innerHTML = `
+                <div class="m4-call-action-item">
+                    <button type="button" class="m4-call-action-btn hangup" data-call-reject title="Từ chối">
+                        <svg viewBox="0 0 24 24">
+                            <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
+                            <line x1="22" y1="2" x2="2" y2="22"/>
+                        </svg>
+                    </button>
+                    <span class="m4-call-action-label">Từ chối</span>
+                </div>
+                <div class="m4-call-action-item">
+                    <button type="button" class="m4-call-action-btn accept" data-call-accept title="Nghe máy">
+                        <svg viewBox="0 0 24 24">
+                            <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+                        </svg>
+                    </button>
+                    <span class="m4-call-action-label">Nghe máy</span>
+                </div>
+            `;
+
+            actionsEl.querySelector("[data-call-reject]")?.addEventListener("click", () => {
+                endVoiceCall("rejected", true);
+            });
+
+            actionsEl.querySelector("[data-call-accept]")?.addEventListener("click", () => {
+                acceptIncomingVoiceCall();
+            });
+            return;
+        }
+
+        actionsEl.innerHTML = `
+            <div class="m4-call-action-item">
+                <button type="button" class="m4-call-action-btn ${voiceCallState.muted ? "active-toggle" : ""}" data-call-mute title="${voiceCallState.muted ? "Bật mic" : "Tắt mic"}">
+                    ${voiceCallState.muted
+                        ? `<svg viewBox="0 0 24 24"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>`
+                        : `<svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>`
+                    }
+                </button>
+                <span class="m4-call-action-label">${voiceCallState.muted ? "Đã tắt mic" : "Micro"}</span>
+            </div>
+            <div class="m4-call-action-item">
+                <button type="button" class="m4-call-action-btn hangup" data-call-end title="Kết thúc">
+                    <svg viewBox="0 0 24 24">
+                        <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/>
+                        <line x1="22" y1="2" x2="2" y2="22"/>
+                    </svg>
+                </button>
+                <span class="m4-call-action-label">Kết thúc</span>
+            </div>
+            <div class="m4-call-action-item">
+                <button type="button" class="m4-call-action-btn ${voiceCallState.speakerMuted ? "active-toggle" : ""}" data-call-speaker title="${voiceCallState.speakerMuted ? "Bật loa" : "Tắt loa"}">
+                    ${voiceCallState.speakerMuted
+                        ? `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`
+                        : `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`
+                    }
+                </button>
+                <span class="m4-call-action-label">${voiceCallState.speakerMuted ? "Đã tắt loa" : "Âm thanh"}</span>
+            </div>
+        `;
+
+        actionsEl.querySelector("[data-call-mute]")?.addEventListener("click", () => {
+            voiceCallState.muted = !voiceCallState.muted;
+            if (voiceCallState.localStream) {
+                voiceCallState.localStream.getAudioTracks().forEach(track => {
+                    track.enabled = !voiceCallState.muted;
+                });
+            }
+            renderVoiceCallModal();
+        });
+
+        actionsEl.querySelector("[data-call-speaker]")?.addEventListener("click", () => {
+            voiceCallState.speakerMuted = !voiceCallState.speakerMuted;
+            if (remoteAudioEl) {
+                remoteAudioEl.muted = voiceCallState.speakerMuted;
+            }
+            renderVoiceCallModal();
+        });
+
+        actionsEl.querySelector("[data-call-end]")?.addEventListener("click", () => {
+            const reason = voiceCallState.status === "outgoing" ? "cancelled" : "ended";
+            endVoiceCall(reason, true);
+        });
+    }
+
+    function startVoiceCallTimer() {
+        if (voiceCallState.timerInterval) return;
+        voiceCallState.startedAt = Date.now();
+        renderVoiceCallModal();
+        voiceCallState.timerInterval = setInterval(() => {
+            if (voiceCallState.status !== "connected") return;
+            const statusEl = document.getElementById("m4CallStatus");
+            if (statusEl) {
+                const elapsed = Math.max(0, Math.floor((Date.now() - voiceCallState.startedAt) / 1000));
+                statusEl.textContent = formatCallDuration(elapsed);
+            }
+        }, 1000);
+    }
+
+    async function getMicrophoneStream() {
+        if (!navigator.mediaDevices?.getUserMedia) {
+            throw new Error("Trình duyệt không hỗ trợ gọi thoại hoặc trang chưa chạy HTTPS.");
+        }
+        try {
+            return await navigator.mediaDevices.getUserMedia({
+                audio: {
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true
+                },
+                video: false
+            });
+        } catch (err) {
+            if (err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError") {
+                throw new Error("Bạn chưa cấp quyền truy cập Micro.");
+            }
+            if (err?.name === "NotFoundError") {
+                throw new Error("Không tìm thấy thiết bị Micro.");
+            }
+            throw new Error("Không thể khởi động Micro cho cuộc gọi.");
+        }
+    }
+
+    function createVoicePeerConnection(peerUsername) {
+        const pc = new RTCPeerConnection({ iceServers: VOICE_ICE_SERVERS });
+
+        pc.onicecandidate = event => {
+            if (event.candidate && socket?.connected && peerUsername) {
+                socket.emit("voice_ice_candidate", {
+                    to: peerUsername,
+                    candidate: event.candidate
+                });
+            }
+        };
+
+        pc.ontrack = event => {
+            ensureVoiceCallUI();
+            const stream = event.streams?.[0] || new MediaStream([event.track]);
+            voiceCallState.remoteStream = stream;
+            if (remoteAudioEl) {
+                remoteAudioEl.srcObject = stream;
+                remoteAudioEl.muted = voiceCallState.speakerMuted;
+                remoteAudioEl.play().catch(() => {});
+            }
+        };
+
+        pc.onconnectionstatechange = () => {
+            const state = pc.connectionState;
+            if (state === "connected") {
+                stopVoiceRingtone();
+                if (voiceCallState.noAnswerTimeout) {
+                    clearTimeout(voiceCallState.noAnswerTimeout);
+                    voiceCallState.noAnswerTimeout = null;
+                }
+                voiceCallState.status = "connected";
+                startVoiceCallTimer();
+            } else if (state === "failed") {
+                showToast("Kết nối âm thanh bị gián đoạn.", "error");
+                endVoiceCall("failed", true);
+            }
+        };
+
+        return pc;
+    }
+
+    async function flushPendingVoiceIceCandidates() {
+        const pc = voiceCallState.pc;
+        if (!pc || !pc.remoteDescription || !pc.remoteDescription.type) return;
+        while (voiceCallState.pendingCandidates.length > 0) {
+            const candidate = voiceCallState.pendingCandidates.shift();
+            try {
+                await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            } catch (err) {
+                console.warn("[VOICE ICE FLUSH]", err);
+            }
+        }
+    }
+
+    function endVoiceCall(reason = "ended", notifyPeer = true) {
+        const peer = voiceCallState.peerUsername;
+
+        if (notifyPeer && peer && socket?.connected) {
+            socket.emit("voice_call_end", {
+                to: peer,
+                reason
+            });
+        }
+
+        stopVoiceRingtone();
+
+        if (voiceCallState.timerInterval) {
+            clearInterval(voiceCallState.timerInterval);
+            voiceCallState.timerInterval = null;
+        }
+
+        if (voiceCallState.noAnswerTimeout) {
+            clearTimeout(voiceCallState.noAnswerTimeout);
+            voiceCallState.noAnswerTimeout = null;
+        }
+
+        if (voiceCallState.localStream) {
+            voiceCallState.localStream.getTracks().forEach(track => {
+                try { track.stop(); } catch {}
+            });
+            voiceCallState.localStream = null;
+        }
+
+        if (voiceCallState.pc) {
+            try {
+                voiceCallState.pc.onicecandidate = null;
+                voiceCallState.pc.ontrack = null;
+                voiceCallState.pc.onconnectionstatechange = null;
+                voiceCallState.pc.close();
+            } catch {}
+            voiceCallState.pc = null;
+        }
+
+        if (remoteAudioEl) {
+            remoteAudioEl.srcObject = null;
+        }
+
+        voiceCallState.status = "idle";
+        voiceCallState.peerUsername = "";
+        voiceCallState.peerAvatar = "";
+        voiceCallState.remoteStream = null;
+        voiceCallState.pendingOffer = null;
+        voiceCallState.pendingCandidates = [];
+        voiceCallState.muted = false;
+        voiceCallState.speakerMuted = false;
+        voiceCallState.startedAt = 0;
+
+        renderVoiceCallModal();
+    }
+
+    async function startVoiceCall(targetUser) {
+        if (!currentUser) {
+            showToast("Bạn chưa đăng nhập.", "warning");
+            return;
+        }
+
+        if (!socket?.connected) {
+            showToast("Mất kết nối máy chủ.", "error");
+            return;
+        }
+
+        const targetUsername = typeof targetUser === "string"
+            ? targetUser.trim()
+            : String(targetUser?.username || "").trim();
+
+        if (!targetUsername || normalize(targetUsername) === normalize(currentUser.username)) {
+            return;
+        }
+
+        if (voiceCallState.status !== "idle") {
+            showToast("Bạn đang trong một cuộc gọi khác.", "warning");
+            return;
+        }
+
+        const targetAvatar = typeof targetUser === "object"
+            ? (targetUser.avatar || avatarCache.get(normalize(targetUsername)) || getInitial(targetUsername))
+            : (avatarCache.get(normalize(targetUsername)) || getInitial(targetUsername));
+
+        try {
+            const localStream = await getMicrophoneStream();
+
+            voiceCallState.status = "outgoing";
+            voiceCallState.peerUsername = targetUsername;
+            voiceCallState.peerAvatar = targetAvatar;
+            voiceCallState.localStream = localStream;
+            voiceCallState.pendingOffer = null;
+            voiceCallState.pendingCandidates = [];
+            voiceCallState.muted = false;
+            voiceCallState.speakerMuted = false;
+            voiceCallState.startedAt = 0;
+
+            const pc = createVoicePeerConnection(targetUsername);
+            voiceCallState.pc = pc;
+
+            localStream.getTracks().forEach(track => {
+                pc.addTrack(track, localStream);
+            });
+
+            const offer = await pc.createOffer({
+                offerToReceiveAudio: true,
+                offerToReceiveVideo: false
+            });
+            await pc.setLocalDescription(offer);
+
+            socket.emit("voice_call_offer", {
+                to: targetUsername,
+                offer: pc.localDescription
+            });
+
+            renderVoiceCallModal();
+            startVoiceRingtone("outgoing");
+
+            voiceCallState.noAnswerTimeout = setTimeout(() => {
+                if (voiceCallState.status === "outgoing") {
+                    showToast(`${targetUsername} không trả lời.`, "info");
+                    endVoiceCall("no_answer", true);
+                }
+            }, 45000);
+
+        } catch (error) {
+            console.error("[START VOICE CALL]", error);
+            showToast(error?.message || "Không thể bắt đầu cuộc gọi.", "error");
+            endVoiceCall("failed", false);
+        }
+    }
+
+    async function acceptIncomingVoiceCall() {
+        if (voiceCallState.status !== "incoming" || !voiceCallState.pendingOffer) {
+            return;
+        }
+
+        const callerUsername = voiceCallState.peerUsername;
+        const offer = voiceCallState.pendingOffer;
+
+        stopVoiceRingtone();
+
+        try {
+            const localStream = await getMicrophoneStream();
+
+            voiceCallState.status = "connecting";
+            voiceCallState.localStream = localStream;
+            voiceCallState.muted = false;
+            voiceCallState.speakerMuted = false;
+
+            renderVoiceCallModal();
+
+            const pc = createVoicePeerConnection(callerUsername);
+            voiceCallState.pc = pc;
+
+            localStream.getTracks().forEach(track => {
+                pc.addTrack(track, localStream);
+            });
+
+            await pc.setRemoteDescription(new RTCSessionDescription(offer));
+            await flushPendingVoiceIceCandidates();
+
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+
+            socket.emit("voice_call_answer", {
+                to: callerUsername,
+                answer: pc.localDescription
+            });
+
+            voiceCallState.status = "connected";
+            startVoiceCallTimer();
+
+        } catch (error) {
+            console.error("[ACCEPT VOICE CALL]", error);
+            showToast(error?.message || "Không thể kết nối cuộc gọi.", "error");
+            endVoiceCall("failed", true);
+        }
+    }
+
+    /* =====================================================
        TOAST NOTIFICATION (NO BLOCKING ALERT)
     ===================================================== */
 
@@ -278,6 +864,200 @@ document.addEventListener("DOMContentLoaded", () => {
                 align-items: center !important;
                 justify-content: center !important;
                 line-height: 1 !important;
+            }
+            /* =====================================================
+               M4 VOICE CALL UI & HEADER BUTTON
+            ===================================================== */
+            .m4-voice-call-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 6px;
+                height: 36px;
+                padding: 0 13px;
+                margin-right: 8px;
+                border-radius: 11px;
+                border: 1px solid rgba(56, 189, 248, 0.35);
+                background: linear-gradient(135deg, rgba(14, 165, 233, 0.18), rgba(99, 102, 241, 0.18));
+                color: #e0f2fe;
+                font-size: 13px;
+                font-weight: 600;
+                cursor: pointer;
+                transition: all 0.2s ease;
+                white-space: nowrap;
+                flex-shrink: 0;
+            }
+            .m4-voice-call-btn:hover:not(:disabled) {
+                background: linear-gradient(135deg, rgba(14, 165, 233, 0.34), rgba(99, 102, 241, 0.34));
+                border-color: rgba(56, 189, 248, 0.65);
+                transform: translateY(-1px);
+                box-shadow: 0 6px 18px rgba(14, 165, 233, 0.25);
+            }
+            .m4-voice-call-btn:disabled {
+                opacity: 0.42;
+                cursor: not-allowed;
+                transform: none;
+                box-shadow: none;
+            }
+            .m4-voice-call-btn svg {
+                width: 16px;
+                height: 16px;
+                stroke: currentColor;
+                fill: none;
+                stroke-width: 2;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+            }
+            @media (max-width: 640px) {
+                .m4-voice-call-btn {
+                    padding: 0 10px;
+                    margin-right: 6px;
+                }
+                .m4-voice-call-btn span {
+                    display: none;
+                }
+            }
+            #m4VoiceCallModal {
+                position: fixed;
+                inset: 0;
+                z-index: 10060;
+                display: none;
+                align-items: center;
+                justify-content: center;
+                padding: 16px;
+                background: rgba(5, 8, 18, 0.78);
+                backdrop-filter: blur(14px);
+                -webkit-backdrop-filter: blur(14px);
+            }
+            #m4VoiceCallModal.active {
+                display: flex;
+            }
+            .m4-call-card {
+                width: 100%;
+                max-width: 360px;
+                border-radius: 24px;
+                padding: 28px 22px 24px;
+                background: linear-gradient(160deg, rgba(17, 24, 39, 0.96), rgba(10, 14, 28, 0.98));
+                border: 1px solid rgba(56, 189, 248, 0.28);
+                box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 36px rgba(56, 189, 248, 0.14);
+                text-align: center;
+                color: #f8fafc;
+                position: relative;
+                overflow: hidden;
+            }
+            .m4-call-avatar-wrap {
+                position: relative;
+                width: 92px;
+                height: 92px;
+                margin: 0 auto 16px;
+                border-radius: 50%;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background: linear-gradient(135deg, #0ea5e9, #6366f1);
+                font-size: 34px;
+                font-weight: 700;
+                color: #fff;
+                box-shadow: 0 10px 28px rgba(14, 165, 233, 0.32);
+            }
+            .m4-call-avatar-wrap.ringing::before,
+            .m4-call-avatar-wrap.ringing::after {
+                content: "";
+                position: absolute;
+                inset: -8px;
+                border-radius: 50%;
+                border: 2px solid rgba(56, 189, 248, 0.55);
+                animation: m4CallPulse 1.8s ease-out infinite;
+                pointer-events: none;
+            }
+            .m4-call-avatar-wrap.ringing::after {
+                animation-delay: 0.9s;
+            }
+            @keyframes m4CallPulse {
+                0% { transform: scale(0.95); opacity: 0.85; }
+                100% { transform: scale(1.42); opacity: 0; }
+            }
+            .m4-call-peer-name {
+                font-size: 20px;
+                font-weight: 700;
+                margin-bottom: 6px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 6px;
+            }
+            .m4-call-status {
+                font-size: 13.5px;
+                color: #94a3b8;
+                margin-bottom: 26px;
+                min-height: 20px;
+                font-variant-numeric: tabular-nums;
+            }
+            .m4-call-status.connected {
+                color: #38bdf8;
+                font-weight: 600;
+            }
+            .m4-call-actions {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                gap: 16px;
+            }
+            .m4-call-action-btn {
+                width: 56px;
+                height: 56px;
+                border-radius: 50%;
+                border: 1px solid rgba(255, 255, 255, 0.14);
+                background: rgba(255, 255, 255, 0.08);
+                color: #f8fafc;
+                display: inline-flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                transition: all 0.2s ease;
+            }
+            .m4-call-action-btn:hover {
+                transform: translateY(-2px);
+                background: rgba(255, 255, 255, 0.15);
+            }
+            .m4-call-action-btn.active-toggle {
+                background: rgba(245, 158, 11, 0.22);
+                border-color: rgba(245, 158, 11, 0.6);
+                color: #fcd34d;
+            }
+            .m4-call-action-btn.accept {
+                width: 62px;
+                height: 62px;
+                background: linear-gradient(135deg, #10b981, #059669);
+                border-color: rgba(52, 211, 153, 0.6);
+                box-shadow: 0 10px 24px rgba(16, 185, 129, 0.38);
+            }
+            .m4-call-action-btn.hangup {
+                width: 62px;
+                height: 62px;
+                background: linear-gradient(135deg, #ef4444, #dc2626);
+                border-color: rgba(248, 113, 113, 0.6);
+                box-shadow: 0 10px 24px rgba(239, 68, 68, 0.38);
+            }
+            .m4-call-action-btn svg {
+                width: 22px;
+                height: 22px;
+                stroke: currentColor;
+                fill: none;
+                stroke-width: 2;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+            }
+            .m4-call-action-label {
+                font-size: 11px;
+                color: #94a3b8;
+                margin-top: 6px;
+            }
+            .m4-call-action-item {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
             }
             .social-post-avatar,
             #socialFeedList .social-post-avatar,
@@ -367,6 +1147,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     injectProfileFeedSyncStyles();
+    ensureVoiceCallUI();
 
     /* =====================================================
        VERIFIED BADGE (TÍCH XANH) HELPERS
@@ -753,12 +1534,28 @@ document.addEventListener("DOMContentLoaded", () => {
                     actionsEl.innerHTML = `
                         ${friendBtnHtml}
                         <button type="button" data-up-chat style="padding:7px 13px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:inherit;font-size:13px;font-weight:600;cursor:pointer;">💬 Nhắn tin</button>
+                        <button type="button" data-up-call style="padding:7px 13px;border-radius:8px;border:1px solid rgba(56,189,248,.38);background:rgba(14,165,233,.18);color:#e0f2fe;font-size:13px;font-weight:600;cursor:pointer;">📞 Gọi thoại</button>
                     `;
 
                     actionsEl.querySelector("[data-up-chat]")?.addEventListener("click", () => {
                         modal.style.display = "none";
                         window.M4SocialUI?.openChat?.();
                         openChat({
+                            username: p.username,
+                            avatar: p.avatar,
+                            online: p.online
+                        });
+                    });
+
+                    actionsEl.querySelector("[data-up-call]")?.addEventListener("click", () => {
+                        modal.style.display = "none";
+                        window.M4SocialUI?.openChat?.();
+                        openChat({
+                            username: p.username,
+                            avatar: p.avatar,
+                            online: p.online
+                        });
+                        startVoiceCall({
                             username: p.username,
                             avatar: p.avatar,
                             online: p.online
@@ -3653,6 +4450,7 @@ document.addEventListener("DOMContentLoaded", () => {
         setMobileMenu(false);
 
         currentChatUser = null;
+        updateVoiceCallButtonState();
 
         if (channelName) channelName.textContent = "M4 CHAT";
         if (channelTopic) channelTopic.textContent = "Chọn một người để bắt đầu chat";
@@ -4407,6 +5205,15 @@ document.addEventListener("DOMContentLoaded", () => {
                 updateProfile();
             }
 
+            if (
+                voiceCallState.status !== "idle" &&
+                normalize(voiceCallState.peerUsername) === normalize(data.username) &&
+                !data.online
+            ) {
+                showToast(`${data.username} đã ngoại tuyến.`, "info");
+                endVoiceCall("offline", false);
+            }
+
             renderFriends();
             renderSocialFriendsList();
         });
@@ -4524,6 +5331,123 @@ document.addEventListener("DOMContentLoaded", () => {
 
         socket.on("avatar_error", data => {
             showToast(data?.error || "Không thể đổi avatar.", "error");
+        });
+
+        /* VOICE CALL SIGNALING (SYNCED WITH SERVER.JS) */
+
+        socket.on("voice_call_offer", data => {
+            if (!data?.from || !data?.offer) return;
+
+            if (voiceCallState.status !== "idle") {
+                socket.emit("voice_call_end", {
+                    to: data.from,
+                    reason: "busy"
+                });
+                return;
+            }
+
+            if (data.fromAvatar) {
+                avatarCache.set(normalize(data.from), data.fromAvatar);
+            }
+
+            voiceCallState.status = "incoming";
+            voiceCallState.peerUsername = data.from;
+            voiceCallState.peerAvatar = data.fromAvatar || avatarCache.get(normalize(data.from)) || getInitial(data.from);
+            voiceCallState.pendingOffer = data.offer;
+            voiceCallState.pendingCandidates = [];
+            voiceCallState.muted = false;
+            voiceCallState.speakerMuted = false;
+
+            renderVoiceCallModal();
+            startVoiceRingtone("incoming");
+        });
+
+        socket.on("voice_call_answer", async data => {
+            if (!data?.from || !data?.answer) return;
+            if (
+                voiceCallState.status !== "outgoing" ||
+                normalize(data.from) !== normalize(voiceCallState.peerUsername) ||
+                !voiceCallState.pc
+            ) {
+                return;
+            }
+
+            try {
+                stopVoiceRingtone();
+                if (voiceCallState.noAnswerTimeout) {
+                    clearTimeout(voiceCallState.noAnswerTimeout);
+                    voiceCallState.noAnswerTimeout = null;
+                }
+
+                await voiceCallState.pc.setRemoteDescription(
+                    new RTCSessionDescription(data.answer)
+                );
+                await flushPendingVoiceIceCandidates();
+
+                voiceCallState.status = "connected";
+                startVoiceCallTimer();
+            } catch (error) {
+                console.error("[VOICE ANSWER]", error);
+                showToast("Không thể thiết lập cuộc gọi.", "error");
+                endVoiceCall("failed", true);
+            }
+        });
+
+        socket.on("voice_ice_candidate", async data => {
+            if (!data?.from || !data?.candidate) return;
+            if (
+                voiceCallState.status === "idle" ||
+                normalize(data.from) !== normalize(voiceCallState.peerUsername)
+            ) {
+                return;
+            }
+
+            const pc = voiceCallState.pc;
+            if (pc && pc.remoteDescription && pc.remoteDescription.type) {
+                try {
+                    await pc.addIceCandidate(new RTCIceCandidate(data.candidate));
+                } catch (error) {
+                    console.warn("[VOICE ICE]", error);
+                }
+            } else {
+                voiceCallState.pendingCandidates.push(data.candidate);
+            }
+        });
+
+        socket.on("voice_call_end", data => {
+            const from = data?.from || voiceCallState.peerUsername;
+            if (
+                voiceCallState.status === "idle" ||
+                (from && normalize(from) !== normalize(voiceCallState.peerUsername))
+            ) {
+                return;
+            }
+
+            const reason = String(data?.reason || "ended");
+            const messages = {
+                rejected: `${from} đã từ chối cuộc gọi.`,
+                busy: `${from} đang bận cuộc gọi khác.`,
+                cancelled: `${from} đã hủy cuộc gọi.`,
+                no_answer: `${from} không trả lời.`,
+                failed: `Cuộc gọi với ${from} bị gián đoạn.`
+            };
+
+            showToast(messages[reason] || `Cuộc gọi với ${from} đã kết thúc.`, "info");
+            endVoiceCall("ended", false);
+        });
+
+        socket.on("voice_call_error", data => {
+            showToast(data?.message || "Không thể thực hiện cuộc gọi.", "error");
+            if (voiceCallState.status !== "idle") {
+                endVoiceCall("failed", false);
+            }
+        });
+
+        socket.on("voice_call_unavailable", data => {
+            showToast(data?.message || "Người dùng hiện đang ngoại tuyến.", "warning");
+            if (voiceCallState.status !== "idle") {
+                endVoiceCall("unavailable", false);
+            }
         });
     }
 
@@ -4861,6 +5785,8 @@ document.addEventListener("DOMContentLoaded", () => {
             chatUserAvatar.style.cursor = "pointer";
             setAvatarElement(chatUserAvatar, avatar, username);
         }
+
+        updateVoiceCallButtonState();
     }
 
     function updateProfile() {
@@ -5576,6 +6502,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     logoutButton?.addEventListener("click", async () => {
         try {
+            if (voiceCallState.status !== "idle") {
+                endVoiceCall("ended", true);
+            }
             socket?.emit("logout");
 
             await fetch("/api/logout", {
@@ -5676,6 +6605,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     window.addEventListener("beforeunload", () => {
         try {
+            if (voiceCallState.status !== "idle") {
+                endVoiceCall("ended", true);
+            }
             if (socket?.connected && currentUser) {
                 socket.emit("user_offline", {
                     username: currentUser.username
