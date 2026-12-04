@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>M4 Wallet & Nitro Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="/socket.io/socket.io.js"></script>
+<style>
+  :root {
+    --bg: #090b10;
+    --surface: #0f1219;
+    --surface-2: #151923;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-hover: rgba(255, 255, 255, 0.16);
+    --text: #eef2f8;
+    --muted: #8b95a7;
+    --accent: #5865f2;
+    --nitro-pink: #ff73fa;
+    --nitro-purple: #9b5cff;
+    --cyan: #22d3ee;
+    --green: #23a55a;
+    --danger: #f23f43;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Inter', -apple-system, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ================= DISCORD-STYLE AVATAR DECORATIONS ================= */
+  .m4-avatar-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--av-size, 76px);
+    height: var(--av-size, 76px);
+    flex-shrink: 0;
+  }
+
+  .m4-avatar-core {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #1c2230;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: calc(var(--av-size, 76px) * 0.38);
+    color: #fff;
+    border: 2px solid #090b10;
+  }
+
+  .m4-avatar-core img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* Lớp hào quang nền (z-index: 1) */
+  .m4-avatar-wrap[data-frame]:not([data-frame="none"])::before {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    z-index: 1;
+    animation: m4Spin 5s linear infinite;
+    filter: blur(7px);
+    opacity: 0.85;
+  }
+
+  /* Lớp khung trang trí SVG đè tràn viền giống Discord (z-index: 3) */
+  .m4-avatar-deco {
+    position: absolute;
+    inset: -20%;
+    width: 140%;
+    height: 140%;
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  /* 1. Discord Nitro Classic Aura */
+  .m4-avatar-wrap[data-frame="discord_nitro"]::before {
+    background: conic-gradient(from 0deg, #ff73fa, #5865f2, #00f0ff, #ff73fa);
+  }
+  .m4-avatar-wrap[data-frame="discord_nitro"] .deco-ring-outer {
+    transform-origin: 50% 50%;
+    animation: m4Spin 8s linear infinite;
+  }
+  .m4-avatar-wrap[data-frame="discord_nitro"] .deco-sparkle {
+    animation: m4Pulse 2.2s ease-in-out infinite;
+  }
+
+  /* 2. Cyber Pulse */
+  .m4-avatar-wrap[data-frame="cyber_pulse"]::before {
+    background: conic-gradient(from 90deg, #00f5d4, #00bbf9, #9b5de5, #00f5d4);
+    animation-duration: 3.5s;
+  }
+  .m4-avatar-wrap[data-frame="cyber_pulse"] .deco-ring-outer {
+    transform-origin: 50% 50%;
+    animation: m4Spin 4s linear infinite;
+  }
+  .m4-avatar-wrap[data-frame="cyber_pulse"] .deco-ring-inner {
+    transform-origin: 50% 50%;
+    animation: m4SpinReverse 3s linear infinite;
+  }
+
+  /* 3. Solar Flare */
+  .m4-avatar-wrap[data-frame="solar_flare"]::before {
+    background: conic-gradient(from 0deg, #ff9e00, #ff0054, #ffbd00, #ff9e00);
+    animation-duration: 3s;
+  }
+  .m4-avatar-wrap[data-frame="solar_flare"] .deco-ring-outer {
+    transform-origin: 50% 50%;
+    animation: m4Spin 6s linear infinite;
+  }
+
+  /* 4. Matrix Orbit */
+  .m4-avatar-wrap[data-frame="matrix_orbit"]::before {
+    background: conic-gradient(from 0deg, #00ff87, #059669, #34d399, #00ff87);
+  }
+  .m4-avatar-wrap[data-frame="matrix_orbit"] .deco-ring-outer {
+    transform-origin: 50% 50%;
+    animation: m4SpinReverse 7s linear infinite;
+  }
+
+  /* 5. Void Lightning */
+  .m4-avatar-wrap[data-frame="void_lightning"]::before {
+    background: conic-gradient(from 45deg, #c084fc, #38bdf8, #f472b6, #c084fc);
+    animation-duration: 2.2s;
+  }
+  .m4-avatar-wrap[data-frame="void_lightning"] .deco-ring-outer {
+    transform-origin: 50% 50%;
+    animation: m4Spin 2.8s linear infinite;
+  }
+
+  @keyframes m4Spin { to { transform: rotate(360deg); } }
+  @keyframes m4SpinReverse { to { transform: rotate(-360deg); } }
+  @keyframes m4Pulse {
+    0%, 100% { opacity: 0.35; transform: scale(0.96); }
+    50% { opacity: 1; transform: scale(1.04); }
+  }
+
+  /* ================= LAYOUT & UI ================= */
+  .topbar {
+    border-bottom: 1px solid var(--border);
+    background: rgba(9, 11, 16, 0.85);
+    backdrop-filter: blur(12px);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+
+  .topbar-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 14px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .brand-tag {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(88, 101, 242, 0.16);
+    color: #9aa4ff;
+    border: 1px solid rgba(88, 101, 242, 0.35);
+  }
+
+  .btn-back {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 13px;
+    font-family: var(--mono);
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    transition: 0.15s;
+  }
+  .btn-back:hover { color: var(--text); border-color: var(--border-hover); }
+
+  .container {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 24px 20px 60px;
+    display: grid;
+    grid-template-columns: 360px 1fr;
+    gap: 20px;
+  }
+
+  @media (max-width: 880px) {
+    .container { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+  }
+
+  .card-title {
+    font-family: var(--mono);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Profile & Balance Card */
+  .profile-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 18px 12px 22px;
+    border-radius: 8px;
+    background: radial-gradient(circle at top, rgba(88,101,242,0.14), transparent 70%), var(--surface-2);
+    border: 1px solid var(--border);
+    margin-bottom: 16px;
+  }
+
+  .user-handle {
+    margin-top: 16px;
+    font-size: 17px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .nitro-pill {
+    margin-top: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(255, 115, 250, 0.12);
+    border: 1px solid rgba(255, 115, 250, 0.35);
+    color: var(--nitro-pink);
+  }
+  .nitro-pill.free {
+    background: rgba(255,255,255,0.04);
+    border-color: var(--border);
+    color: var(--muted);
+  }
+
+  .balance-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px 16px;
+    margin-bottom: 16px;
+  }
+
+  .balance-label {
+    font-size: 12px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+
+  .balance-value {
+    font-family: var(--mono);
+    font-size: 26px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin-top: 4px;
+    color: #fff;
+  }
+
+  /* Frame Selector Grid */
+  .frame-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .frame-item {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 6px;
+    cursor: pointer;
+    text-align: center;
+    transition: 0.15s;
+    color: var(--text);
+  }
+  .frame-item:hover { border-color: var(--border-hover); }
+  .frame-item.active {
+    border-color: var(--nitro-pink);
+    background: rgba(255, 115, 250, 0.08);
+  }
+  .frame-item span {
+    display: block;
+    margin-top: 8px;
+    font-size: 11px;
+    font-family: var(--mono);
+    color: var(--muted);
+  }
+  .frame-item.active span { color: #fff; }
+
+  /* Tabs & Forms */
+  .tabs {
+    display: flex;
+    gap: 6px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+    margin-bottom: 18px;
+  }
+
+  .tab-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 7px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active {
+    background: var(--surface-2);
+    border-color: var(--border-hover);
+    color: #fff;
+  }
+
+  .tier-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+  @media (max-width: 600px) { .tier-grid { grid-template-columns: 1fr; } }
+
+  .tier-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .tier-card.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .tier-name { font-weight: 700; font-size: 14px; }
+  .tier-price {
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--cyan);
+    margin: 4px 0 8px;
+  }
+  .tier-desc { font-size: 12px; color: var(--muted); }
+
+  .form-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  @media (max-width: 600px) { .form-row { grid-template-columns: 1fr; } }
+
+  label {
+    display: block;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  input, select {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 10px 12px;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 13px;
+    outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+
+  .btn-primary {
+    width: 100%;
+    background: linear-gradient(135deg, #5865f2, #9b5cff);
+    color: #fff;
+    border: none;
+    padding: 11px 16px;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+  .btn-primary:hover { opacity: 0.92; }
+
+  .status-msg {
+    margin-top: 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    min-height: 18px;
+  }
+  .status-msg.ok { color: var(--green); }
+  .status-msg.err { color: var(--danger); }
+
+  /* Transaction Ledger */
+  .tx-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .tx-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+  .tx-note { font-weight: 500; }
+  .tx-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .tx-amount { font-family: var(--mono); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tx-amount.plus { color: var(--green); }
+  .tx-amount.minus { color: #f87171; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span>M4 // WALLET &amp; NITRO</span>
+      <span class="brand-tag">v2.6</span>
+    </div>
+    <a href="/" class="btn-back">← Quay lại M4 Chat</a>
+  </div>
+</header>
+
+<main class="container">
+  <!-- CỘT TRÁI: SỐ DƯ + LIVE PREVIEW KHUNG AVATAR DISCORD -->
+  <section class="card">
+    <div class="card-title">
+      <span>Tài khoản &amp; Khung Avatar</span>
+      <span id="expiresTag" style="color:var(--cyan)"></span>
+    </div>
+
+    <div class="profile-stage">
+      <div id="mainAvatarPreview"></div>
+      <div class="user-handle" id="userHandle">Loading...</div>
+      <div class="nitro-pill free" id="nitroBadge">FREE TIER</div>
+    </div>
+
+    <div class="balance-box">
+      <div class="balance-label">SỐ DƯ KHẢ DỤNG</div>
+      <div class="balance-value" id="balanceDisplay">0 đ</div>
+    </div>
+
+    <div class="card-title" style="margin-top:18px;">
+      <span>Hiệu ứng viền Avatar (Discord Style)</span>
+    </div>
+    <div class="frame-grid" id="frameGrid"></div>
+    <div class="status-msg" id="frameMsg"></div>
+  </section>
+
+  <!-- CỘT PHẢI: CẤP NITRO + ADMIN GRANT + LEDGER -->
+  <div style="display:flex; flex-direction:column; gap:20px;">
+    <section class="card">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="gift">Cấp / Tặng Nitro</button>
+        <button class="tab-btn" data-tab="admin">Admin Cấp Số Dư &amp; Nitro</button>
+      </div>
+
+      <!-- TAB 1: CẤP NITRO BẰNG SỐ DƯ -->
+      <div id="tab-gift">
+        <div class="tier-grid" id="tierGrid">
+          <div class="tier-card" data-tier="basic">
+            <div class="tier-name">Nitro Basic</div>
+            <div class="tier-price">29.000 đ / tháng</div>
+            <div class="tier-desc">Mở khóa khung viền avatar động &amp; huy hiệu Nitro.</div>
+          </div>
+          <div class="tier-card selected" data-tier="boost">
+            <div class="tier-name">Nitro Boost</div>
+            <div class="tier-price">79.000 đ / tháng</div>
+            <div class="tier-desc">Full 5 hiệu ứng hào quang Discord + upload file lớn.</div>
+          </div>
+          <div class="tier-card" data-tier="ultra">
+            <div class="tier-name">Nitro Ultra</div>
+            <div class="tier-price">149.000 đ / tháng</div>
+            <div class="tier-desc">Toàn bộ hiệu ứng đặc biệt + ưu tiên hiển thị bảng tin.</div>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <label>USERNAME NGƯỜI NHẬN (ĐỂ TRỐNG = CHÍNH BẠN)</label>
+            <input type="text" id="giftTargetInput" placeholder="vd: dev_sikibidi" />
+          </div>
+          <div>
+            <label>THỜI HẠN (THÁNG)</label>
+            <select id="giftMonthsSelect">
+              <option value="1">1 Tháng</option>
+              <option value="3">3 Tháng</option>
+              <option value="6">6 Tháng</option>
+              <option value="12">12 Tháng</option>
+            </select>
+          </div>
+        </div>
+
+        <button class="btn-primary" id="btnGrantNitro">Xác nhận Cấp Nitro</button>
+        <div class="status-msg" id="giftMsg"></div>
+      </div>
+
+      <!-- TAB 2: ADMIN GRANT TRỰC TIẾP -->
+      <div id="tab-admin" style="display:none;">
+        <div class="form-row">
+          <div>
+            <label>MẬT KHẨU ADMIN (NẾU CHƯA LOGIN ADMIN)</label>
+            <input type="password" id="adminPassInput" placeholder="Nhập ADMIN_PASSWORD..." />
+          </div>
+          <div>
+            <label>USERNAME CẦN CẤP</label>
+            <input type="text" id="adminTargetInput" placeholder="vd: user123" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <label>CỘNG / TRỪ SỐ DƯ (VNĐ)</label>
+            <input type="number" id="adminBalanceInput" value="500000" step="10000" />
+          </div>
+          <div>
+            <label>CẤP GÓI NITRO</label>
+            <select id="adminNitroSelect">
+              <option value="">-- Giữ nguyên --</option>
+              <option value="basic">Nitro Basic</option>
+              <option value="boost" selected>Nitro Boost</option>
+              <option value="ultra">Nitro Ultra</option>
+              <option value="none">Thu hồi Nitro (Free)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div>
+            <label>THỜI HẠN (NGÀY - NHẬP 0 = VĨNH VIỄN)</label>
+            <input type="number" id="adminDaysInput" value="0" min="0" />
+          </div>
+          <div>
+            <label>KHUNG AVATAR MẶC ĐỊNH</label>
+            <select id="adminFrameSelect">
+              <option value="discord_nitro">Discord Nitro</option>
+              <option value="cyber_pulse">Cyber Pulse</option>
+              <option value="solar_flare">Solar Flare</option>
+              <option value="matrix_orbit">Matrix Orbit</option>
+              <option value="void_lightning">Void Lightning</option>
+            </select>
+          </div>
+        </div>
+
+        <button class="btn-primary" id="btnAdminGrant">Thực thi Lệnh Cấp Phát (Admin)</button>
+        <div class="status-msg" id="adminMsg"></div>
+      </div>
+    </section>
+
+    <!-- LỊCH SỬ GIAO DỊCH -->
+    <section class="card">
+      <div class="card-title">
+        <span>Lịch sử Số dư &amp; Cấp Nitro</span>
+        <span id="txCount">0 bản ghi</span>
+      </div>
+      <div class="tx-list" id="txList"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const FRAMES = [
+  { id: "none", name: "Mặc định" },
+  { id: "discord_nitro", name: "Nitro" },
+  { id: "cyber_pulse", name: "Cyber" },
+  { id: "solar_flare", name: "Solar" },
+  { id: "matrix_orbit", name: "Matrix" },
+  { id: "void_lightning", name: "Void" }
+];
+
+const FRAME_SVGS = {
+  none: "",
+  discord_nitro: `
+    <svg class="m4-avatar-deco" viewBox="0 0 140 140">
+      <defs>
+        <linearGradient id="gNitro" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#ff73fa"/>
+          <stop offset="50%" stop-color="#5865f2"/>
+          <stop offset="100%" stop-color="#22d3ee"/>
+        </linearGradient>
+      </defs>
+      <g class="deco-ring-outer">
+        <circle cx="70" cy="70" r="56" fill="none" stroke="url(#gNitro)" stroke-width="3" stroke-dasharray="28 10 6 10" stroke-linecap="round"/>
+        <circle cx="70" cy="14" r="4" fill="#ff73fa"/>
+        <circle cx="126" cy="70" r="3.5" fill="#22d3ee"/>
+      </g>
+      <path class="deco-sparkle" d="M22 24 L25 31 L32 34 L25 37 L22 44 L19 37 L12 34 L19 31 Z" fill="#fff"/>
+      <path class="deco-sparkle" d="M116 102 L118 107 L123 109 L118 111 L116 116 L114 111 L109 109 L114 107 Z" fill="#ff73fa"/>
+    </svg>`,
+  cyber_pulse: `
+    <svg class="m4-avatar-deco" viewBox="0 0 140 140">
+      <g class="deco-ring-outer">
+        <circle cx="70" cy="70" r="57" fill="none" stroke="#00f5d4" stroke-width="2.5" stroke-dasharray="42 14"/>
+      </g>
+      <g class="deco-ring-inner">
+        <circle cx="70" cy="70" r="52" fill="none" stroke="#00bbf9" stroke-width="1.5" stroke-dasharray="10 8"/>
+      </g>
+    </svg>`,
+  solar_flare: `
+    <svg class="m4-avatar-deco" viewBox="0 0 140 140">
+      <g class="deco-ring-outer">
+        <circle cx="70" cy="70" r="56" fill="none" stroke="#ff9e00" stroke-width="3" stroke-dasharray="18 8"/>
+        <polygon points="70,6 74,16 66,16" fill="#ffbd00"/>
+        <polygon points="70,134 74,124 66,124" fill="#ff0054"/>
+      </g>
+    </svg>`,
+  matrix_orbit: `
+    <svg class="m4-avatar-deco" viewBox="0 0 140 140">
+      <g class="deco-ring-outer">
+        <circle cx="70" cy="70" r="56" fill="none" stroke="#00ff87" stroke-width="2.5" stroke-dasharray="4 6"/>
+        <rect x="67" y="10" width="6" height="6" rx="1" fill="#00ff87"/>
+      </g>
+    </svg>`,
+  void_lightning: `
+    <svg class="m4-avatar-deco" viewBox="0 0 140 140">
+      <g class="deco-ring-outer">
+        <circle cx="70" cy="70" r="56" fill="none" stroke="#c084fc" stroke-width="3" stroke-dasharray="30 12 8 12"/>
+        <circle cx="24" cy="40" r="3.5" fill="#38bdf8"/>
+        <circle cx="116" cy="100" r="3.5" fill="#f472b6"/>
+      </g>
+    </svg>`
+};
+
+function esc(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderAvatarHTML(user, size = 76, overrideFrame = null) {
+  const frame = overrideFrame !== null ? overrideFrame : (user.avatarFrame || "none");
+  const isImage = typeof user.avatar === "string" && user.avatar.startsWith("data:image/");
+  const core = isImage
+    ? `<img src="${user.avatar}" alt="${esc(user.username)}">`
+    : esc((user.username || "?").charAt(0).toUpperCase());
+
+  return `
+    <div class="m4-avatar-wrap" data-frame="${esc(frame)}" style="--av-size:${size}px">
+      <div class="m4-avatar-core">${core}</div>
+      ${FRAME_SVGS[frame] || ""}
+    </div>
+  `;
+}
+
+let walletState = null;
+let selectedTier = "boost";
+
+async function loadWallet() {
+  const res = await fetch("/api/wallet", { credentials: "include" });
+  if (res.status === 401) {
+    window.location.href = "/";
+    return;
+  }
+  const data = await res.json();
+  if (!data.ok) return;
+
+  walletState = data.wallet;
+  renderWallet(data.wallet, data.transactions || []);
+}
+
+function renderWallet(w, txs) {
+  document.getElementById("mainAvatarPreview").innerHTML = renderAvatarHTML(w, 84);
+  document.getElementById("userHandle").textContent = "@" + w.username;
+  document.getElementById("balanceDisplay").textContent =
+    Number(w.balance || 0).toLocaleString("vi-VN") + " đ";
+
+  const badge = document.getElementById("nitroBadge");
+  const expiresTag = document.getElementById("expiresTag");
+
+  if (w.nitroTier && w.nitroTier !== "none") {
+    badge.className = "nitro-pill";
+    badge.textContent = "NITRO " + w.nitroTier.toUpperCase();
+    expiresTag.textContent = w.nitroExpiresAt > 0
+      ? "HSD: " + new Date(w.nitroExpiresAt).toLocaleDateString("vi-VN")
+      : "VĨNH VIỄN";
+  } else {
+    badge.className = "nitro-pill free";
+    badge.textContent = "FREE TIER";
+    expiresTag.textContent = "";
+  }
+
+  // Render 6 khung chọn hiệu ứng
+  const grid = document.getElementById("frameGrid");
+  grid.innerHTML = FRAMES.map(f => `
+    <button type="button" class="frame-item ${w.avatarFrame === f.id ? "active" : ""}" data-frame-id="${f.id}">
+      ${renderAvatarHTML(w, 42, f.id)}
+      <span>${f.name}</span>
+    </button>
+  `).join("");
+
+  grid.querySelectorAll(".frame-item").forEach(btn => {
+    btn.onclick = async () => {
+      const frame = btn.dataset.frameId;
+      const msgEl = document.getElementById("frameMsg");
+      msgEl.className = "status-msg";
+      msgEl.textContent = "Đang áp dụng hiệu ứng...";
+
+      const r = await fetch("/api/avatar-frame", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ frame })
+      });
+      const out = await r.json();
+      if (!out.ok) {
+        msgEl.className = "status-msg err";
+        msgEl.textContent = out.message || "Lỗi đổi khung.";
+        return;
+      }
+      msgEl.className = "status-msg ok";
+      msgEl.textContent = "Đã trang bị khung: " + frame;
+      loadWallet();
+    };
+  });
+
+  // Render lịch sử
+  document.getElementById("txCount").textContent = txs.length + " bản ghi";
+  const txList = document.getElementById("txList");
+  if (!txs.length) {
+    txList.innerHTML = `<div style="color:var(--muted);font-size:12px;font-family:var(--mono)">Chưa có giao dịch nào.</div>`;
+    return;
+  }
+
+  txList.innerHTML = txs.map(t => {
+    const plus = t.amount > 0;
+    const amtStr = t.amount === 0
+      ? "NITRO"
+      : (plus ? "+" : "") + t.amount.toLocaleString("vi-VN") + " đ";
+    return `
+      <div class="tx-item">
+        <div>
+          <div class="tx-note">${esc(t.note)}</div>
+          <div class="tx-meta">${new Date(t.createdAt).toLocaleString("vi-VN")} • ${esc(t.fromUsername)} → ${esc(t.toUsername)}</div>
+        </div>
+        <div class="tx-amount ${plus ? "plus" : "minus"}">${amtStr}</div>
+      </div>
+    `;
+  }).join("");
+}
+
+// Chuyển tab
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    const target = btn.dataset.tab;
+    document.getElementById("tab-gift").style.display = target === "gift" ? "block" : "none";
+    document.getElementById("tab-admin").style.display = target === "admin" ? "block" : "none";
+  };
+});
+
+// Chọn gói Nitro
+document.querySelectorAll(".tier-card").forEach(card => {
+  card.onclick = () => {
+    document.querySelectorAll(".tier-card").forEach(c => c.classList.remove("selected"));
+    card.classList.add("selected");
+    selectedTier = card.dataset.tier;
+  };
+});
+
+// Nút cấp Nitro bằng số dư
+document.getElementById("btnGrantNitro").onclick = async () => {
+  const msgEl = document.getElementById("giftMsg");
+  msgEl.className = "status-msg";
+  msgEl.textContent = "Đang xử lý...";
+
+  const targetUsername = document.getElementById("giftTargetInput").value.trim();
+  const months = Number(document.getElementById("giftMonthsSelect").value) || 1;
+
+  const res = await fetch("/api/nitro/grant", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ targetUsername, tier: selectedTier, months })
+  });
+  const data = await res.json();
+  if (!data.ok) {
+    msgEl.className = "status-msg err";
+    msgEl.textContent = data.message || "Không thể cấp Nitro.";
+    return;
+  }
+  msgEl.className = "status-msg ok";
+  msgEl.textContent = data.message;
+  loadWallet();
+};
+
+// Nút Admin cấp số dư & Nitro
+document.getElementById("btnAdminGrant").onclick = async () => {
+  const msgEl = document.getElementById("adminMsg");
+  msgEl.className = "status-msg";
+  msgEl.textContent = "Đang gửi lệnh Admin...";
+
+  const adminPass = document.getElementById("adminPassInput").value;
+  const targetUser = document.getElementById("adminTargetInput").value.trim() || walletState?.username;
+  const addBalance = Number(document.getElementById("adminBalanceInput").value) || 0;
+  const nitroTier = document.getElementById("adminNitroSelect").value;
+  const days = Number(document.getElementById("adminDaysInput").value) || 0;
+  const avatarFrame = document.getElementById("adminFrameSelect").value;
+
+  if (adminPass) {
+    const loginRes = await fetch("/api/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ password: adminPass })
+    });
+    const loginData = await loginRes.json();
+    if (!loginData.ok) {
+      msgEl.className = "status-msg err";
+      msgEl.textContent = loginData.message || "Sai mật khẩu Admin.";
+      return;
+    }
+  }
+
+  const res = await fetch(`/api/admin/users/${encodeURIComponent(targetUser)}/grant`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ addBalance, nitroTier, days, avatarFrame })
+  });
+  const data = await res.json();
+  if (!data.ok) {
+    msgEl.className = "status-msg err";
+    msgEl.textContent = data.message || "Lỗi cấp phát.";
+    return;
+  }
+
+  msgEl.className = "status-msg ok";
+  msgEl.textContent = `Đã cấp cho @${data.user.username} — Số dư: ${data.user.balance.toLocaleString("vi-VN")}đ | Nitro: ${data.user.nitroTier.toUpperCase()}`;
+  loadWallet();
+};
+
+// Real-time update qua Socket.IO
+const socket = io();
+socket.on("connect", () => socket.emit("user_online"));
+socket.on("wallet_updated", () => loadWallet());
+socket.on("user_nitro_updated", (payload) => {
+  if (walletState && payload.username === walletState.username) loadWallet();
+});
+
+loadWallet();
+</script>
+</body>
+</html>
