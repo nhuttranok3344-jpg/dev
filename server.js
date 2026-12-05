@@ -258,6 +258,21 @@ async function initDatabase() {
     `);
 
     await pool.query(`
+        ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS banned BOOLEAN DEFAULT FALSE
+    `);
+
+    await pool.query(`
+        ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS ban_reason TEXT DEFAULT ''
+    `);
+
+    await pool.query(`
+        ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS banned_at BIGINT DEFAULT 0
+    `);
+
+    await pool.query(`
         UPDATE users
         SET nitro_months = 72
         WHERE nitro_tier IN ('ultra', 'max') AND COALESCE(nitro_months, 0) < 72
@@ -646,6 +661,9 @@ async function getUser(username) {
             COALESCE(nitro_months, 0) AS nitro_months,
             COALESCE(nitro_expires_at, 0) AS nitro_expires_at,
             COALESCE(avatar_frame, 'none') AS avatar_frame,
+            COALESCE(banned, FALSE) AS banned,
+            COALESCE(ban_reason, '') AS ban_reason,
+            COALESCE(banned_at, 0) AS banned_at,
             created_at,
             last_login
         FROM users
@@ -676,6 +694,9 @@ async function getUser(username) {
         nitroMonths: nitro.nitroMonths,
         nitroExpiresAt: nitro.nitroExpiresAt,
         avatarFrame: nitro.avatarFrame,
+        banned: Boolean(row.banned),
+        banReason: row.ban_reason || "",
+        bannedAt: Number(row.banned_at) || 0,
         createdAt: Number(row.created_at),
         lastLogin: row.last_login
             ? Number(row.last_login)
@@ -724,6 +745,9 @@ async function createUser(username, password) {
         nitroMonths: 0,
         nitroExpiresAt: 0,
         avatarFrame: "none",
+        banned: false,
+        banReason: "",
+        bannedAt: 0,
         createdAt: Number(row.created_at),
         lastLogin: null
     };
@@ -1032,6 +1056,19 @@ async function requireAuth(req, res, next) {
             });
         }
 
+        if (user.banned) {
+            clearAuthCookie(res);
+            const reasonText = user.banReason || "Vi phạm chính sách cộng đồng M4 Chat.";
+            return res.status(403).json({
+                success: false,
+                ok: false,
+                banned: true,
+                banReason: reasonText,
+                bannedAt: user.bannedAt,
+                message: `Tài khoản của bạn đã bị khóa vĩnh viễn. Lý do: ${reasonText}`
+            });
+        }
+
         req.user = user;
         next();
 
@@ -1236,6 +1273,38 @@ function sendToUser(username, event, data) {
     return true;
 }
 
+function disconnectBannedUserSockets(username, banReason, bannedAt) {
+    const key = normalizeUsername(username);
+    const sockets = onlineUsers.get(key);
+    if (!sockets || !sockets.size) return;
+
+    const reasonText = banReason || "Vi phạm chính sách cộng đồng M4 Chat.";
+    const socketIds = Array.from(sockets);
+
+    for (const id of socketIds) {
+        const targetSocket = io.sockets.sockets.get(id);
+        if (targetSocket) {
+            targetSocket.emit("account_banned", {
+                username,
+                banned: true,
+                banReason: reasonText,
+                bannedAt: Number(bannedAt) || now(),
+                message: `Tài khoản của bạn đã bị khóa vĩnh viễn. Lý do: ${reasonText}`
+            });
+            targetSocket.disconnect(true);
+        }
+        sockets.delete(id);
+    }
+
+    if (sockets.size === 0) {
+        onlineUsers.delete(key);
+        io.emit("user_status", {
+            username,
+            online: false
+        });
+    }
+}
+
 /* =========================================================
    REGISTER
 ========================================================= */
@@ -1343,6 +1412,18 @@ app.post("/api/login", async (req, res) => {
                 success: false,
                 ok: false,
                 message: "Username hoặc mật khẩu không đúng."
+            });
+        }
+
+        if (user.banned) {
+            const reasonText = user.banReason || "Vi phạm chính sách cộng đồng M4 Chat.";
+            return res.status(403).json({
+                success: false,
+                ok: false,
+                banned: true,
+                banReason: reasonText,
+                bannedAt: user.bannedAt,
+                message: `Tài khoản của bạn đã bị khóa vĩnh viễn. Lý do: ${reasonText}`
             });
         }
 
@@ -4733,6 +4814,24 @@ io.on("connection", socket => {
                 return;
             }
 
+            if (user.banned) {
+                const reasonText = user.banReason || "Vi phạm chính sách cộng đồng M4 Chat.";
+                socket.emit("account_banned", {
+                    username: user.username,
+                    banned: true,
+                    banReason: reasonText,
+                    bannedAt: user.bannedAt,
+                    message: `Tài khoản của bạn đã bị khóa vĩnh viễn. Lý do: ${reasonText}`
+                });
+                socket.emit("auth_error", {
+                    error: `Tài khoản của bạn đã bị khóa vĩnh viễn. Lý do: ${reasonText}`,
+                    banned: true,
+                    banReason: reasonText
+                });
+                socket.disconnect(true);
+                return;
+            }
+
             socketUsername = user.username;
 
             socket.join("user:" + normalizeUsername(user.username));
@@ -5493,6 +5592,18 @@ app.get("/", (req, res) => {
     );
 });
 
+app.get("/admin", (req, res) => {
+    return res.sendFile(
+        path.join(PUBLIC_DIR, "admin.html")
+    );
+});
+
+app.get("/ban", (req, res) => {
+    return res.sendFile(
+        path.join(PUBLIC_DIR, "ban.html")
+    );
+});
+
 /* =========================================================
    ADMIN PANEL API (QUẢN LÝ TÀI KHOẢN, TÍCH XANH, SỐ DƯ & NITRO)
 ========================================================= */
@@ -5562,6 +5673,9 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
                 COALESCE(u.nitro_months, 0) AS nitro_months,
                 COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
                 COALESCE(u.avatar_frame, 'none') AS avatar_frame,
+                COALESCE(u.banned, FALSE) AS banned,
+                COALESCE(u.ban_reason, '') AS ban_reason,
+                COALESCE(u.banned_at, 0) AS banned_at,
                 u.created_at,
                 (
                     SELECT COUNT(*)::int
@@ -5594,7 +5708,10 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
                 nitroMonths: nitro.nitroMonths,
                 nitroExpiresAt: nitro.nitroExpiresAt,
                 avatarFrame: nitro.avatarFrame,
-                online: isUserOnline(row.username),
+                banned: Boolean(row.banned),
+                banReason: row.ban_reason || "",
+                bannedAt: Number(row.banned_at) || 0,
+                online: row.banned ? false : isUserOnline(row.username),
                 createdAt: Number(row.created_at) || 0,
                 friendCount: Number(row.friend_count) || 0,
                 postCount: Number(row.post_count) || 0
@@ -5674,6 +5791,99 @@ app.post("/api/admin/users/:username/verify", requireAdmin, async (req, res) => 
             success: false,
             error: "Không thể cập nhật trạng thái tích xanh.",
             message: "Không thể cập nhật trạng thái tích xanh."
+        });
+    }
+});
+
+app.post("/api/admin/users/:username/ban", requireAdmin, async (req, res) => {
+    try {
+        const key = normalizeUsername(req.params.username);
+        if (!key) {
+            return res.status(400).json({
+                ok: false,
+                success: false,
+                error: "Username không hợp lệ.",
+                message: "Username không hợp lệ."
+            });
+        }
+
+        const banned = Boolean(req.body?.banned);
+        const rawReason = cleanText(req.body?.reason, 300);
+        const banReason = banned
+            ? (rawReason || "Vi phạm chính sách cộng đồng M4 Chat.")
+            : "";
+        const bannedAt = banned ? now() : 0;
+
+        const result = await pool.query(`
+            UPDATE users
+            SET
+                banned = $1,
+                ban_reason = $2,
+                banned_at = $3
+            WHERE username_key = $4
+            RETURNING
+                username,
+                avatar,
+                bio,
+                COALESCE(verified, FALSE) AS verified,
+                COALESCE(banned, FALSE) AS banned,
+                COALESCE(ban_reason, '') AS ban_reason,
+                COALESCE(banned_at, 0) AS banned_at,
+                created_at
+        `, [banned, banReason, bannedAt, key]);
+
+        if (!result.rows.length) {
+            return res.status(404).json({
+                ok: false,
+                success: false,
+                error: "Không tìm thấy tài khoản.",
+                message: "Không tìm thấy tài khoản."
+            });
+        }
+
+        const row = result.rows[0];
+        const updatedUser = {
+            username: row.username,
+            avatar: row.avatar || "",
+            bio: row.bio || "",
+            verified: Boolean(row.verified),
+            banned: Boolean(row.banned),
+            banReason: row.ban_reason || "",
+            bannedAt: Number(row.banned_at) || 0,
+            online: row.banned ? false : isUserOnline(row.username),
+            createdAt: Number(row.created_at) || 0
+        };
+
+        if (updatedUser.banned) {
+            disconnectBannedUserSockets(
+                updatedUser.username,
+                updatedUser.banReason,
+                updatedUser.bannedAt
+            );
+        }
+
+        io.emit("user_banned", {
+            username: updatedUser.username,
+            banned: updatedUser.banned,
+            banReason: updatedUser.banReason,
+            bannedAt: updatedUser.bannedAt
+        });
+
+        return res.json({
+            ok: true,
+            success: true,
+            message: updatedUser.banned
+                ? `Đã khóa tài khoản ${updatedUser.username}.`
+                : `Đã mở khóa tài khoản ${updatedUser.username}.`,
+            user: updatedUser
+        });
+    } catch (error) {
+        console.error("[ADMIN BAN USER]", error);
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            error: "Không thể cập nhật trạng thái khóa tài khoản.",
+            message: "Không thể cập nhật trạng thái khóa tài khoản."
         });
     }
 });
