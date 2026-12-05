@@ -21,13 +21,11 @@
             --blue-hover: #388bfd;
             --danger: #f85149;
             --danger-solid: #da3633;
-            --danger-subtle: rgba(248, 81, 73, 0.1);
-            --danger-border: rgba(248, 81, 73, 0.4);
+            --danger-border: rgba(248, 81, 73, 0.45);
             --success: #3fb950;
             --success-solid: #238636;
             --success-hover: #2ea043;
-            --success-subtle: rgba(63, 185, 80, 0.1);
-            --success-border: rgba(63, 185, 80, 0.4);
+            --success-border: rgba(63, 185, 80, 0.45);
         }
 
         * {
@@ -268,17 +266,6 @@
             cursor: not-allowed;
         }
 
-        .btn-primary {
-            background-color: var(--blue);
-            border-color: rgba(240, 246, 252, 0.1);
-            color: #ffffff;
-        }
-
-        .btn-primary:hover:not(:disabled) {
-            background-color: var(--blue-hover);
-            border-color: rgba(240, 246, 252, 0.2);
-        }
-
         .btn-danger-outline {
             background-color: transparent;
             border-color: var(--danger-border);
@@ -309,18 +296,6 @@
 
         .btn-success:hover:not(:disabled) {
             background-color: var(--success-hover);
-        }
-
-        .btn-success-outline {
-            background-color: transparent;
-            border-color: var(--success-border);
-            color: var(--success);
-        }
-
-        .btn-success-outline:hover:not(:disabled) {
-            background-color: var(--success-solid);
-            border-color: var(--success-solid);
-            color: #ffffff;
         }
 
         /* ================= MAIN CONTENT ================= */
@@ -369,7 +344,7 @@
         }
 
         .search-input {
-            width: 220px;
+            width: 210px;
             height: 34px;
             font-size: 13px;
         }
@@ -389,6 +364,10 @@
 
         .select-filter:focus {
             border-color: var(--blue-hover);
+        }
+
+        .controls-inline .btn {
+            height: 34px;
         }
 
         /* ================= TABLE ================= */
@@ -776,7 +755,8 @@
                         <option value="online">Đang online</option>
                     </select>
 
-                    <button type="button" id="manualBanBtn" class="btn btn-danger">+ Khóa tài khoản</button>
+                    <button type="button" id="manualBanBtn" class="btn btn-danger">Khóa tài khoản</button>
+                    <button type="button" id="manualUnbanBtn" class="btn btn-success">Mở khóa</button>
                 </div>
             </div>
 
@@ -848,7 +828,7 @@
             users: [],
             filter: "all",
             search: "",
-            modalMode: "ban", // "ban" | "unban" | "manual"
+            modalMode: "ban", // "ban" | "unban" | "manual-ban" | "manual-unban"
             targetUser: "",
             socket: null
         };
@@ -869,6 +849,7 @@
             searchInput: $("searchInput"),
             filterSelect: $("filterSelect"),
             manualBanBtn: $("manualBanBtn"),
+            manualUnbanBtn: $("manualUnbanBtn"),
             usersTbody: $("usersTbody"),
             userDatalist: $("userDatalist"),
             actionModal: $("actionModal"),
@@ -952,14 +933,20 @@
 
         function updateStats() {
             const total = state.users.length;
-            const banned = state.users.filter(u => u.banned).length;
+            const banned = state.users.filter(u => Boolean(u.banned)).length;
             const online = state.users.filter(u => u.online && !u.banned).length;
 
             els.statTotal.textContent = total;
             els.statBanned.textContent = banned;
             els.statOnline.textContent = online;
+        }
 
-            els.userDatalist.innerHTML = state.users
+        function updateDatalist(onlyBanned = false) {
+            const source = onlyBanned
+                ? state.users.filter(u => Boolean(u.banned))
+                : state.users;
+
+            els.userDatalist.innerHTML = source
                 .map(u => `<option value="${esc(u.username)}">`)
                 .join("");
         }
@@ -968,9 +955,10 @@
             const q = state.search.trim().toLowerCase();
 
             const filtered = state.users.filter(u => {
-                if (state.filter === "banned" && !u.banned) return false;
-                if (state.filter === "clean" && u.banned) return false;
-                if (state.filter === "online" && (!u.online || u.banned)) return false;
+                const isBanned = Boolean(u.banned);
+                if (state.filter === "banned" && !isBanned) return false;
+                if (state.filter === "clean" && isBanned) return false;
+                if (state.filter === "online" && (!u.online || isBanned)) return false;
 
                 if (!q) return true;
                 return (
@@ -986,6 +974,8 @@
             }
 
             els.usersTbody.innerHTML = filtered.map((u, idx) => {
+                const isBanned = Boolean(u.banned);
+
                 const avatarHtml = isAvatarUrl(u.avatar)
                     ? `<img src="${esc(u.avatar)}" alt="${esc(u.username)}">`
                     : esc((u.username || "?").charAt(0).toUpperCase());
@@ -996,19 +986,19 @@
 
                 const bioText = u.bio ? esc(u.bio) : "Chưa có tiểu sử";
 
-                const statusHtml = u.banned
+                const statusHtml = isBanned
                     ? `<span class="status-text is-banned">Bị khóa</span>`
                     : u.online
                         ? `<span class="status-text is-online">Online</span>`
                         : `<span class="status-text">Offline</span>`;
 
-                const reasonHtml = u.banned
+                const reasonHtml = isBanned
                     ? `<div class="ban-reason">${esc(u.banReason || "Vi phạm chính sách cộng đồng M4 Chat.")}</div>`
                     : `<span class="ban-reason-muted">—</span>`;
 
-                const actionBtn = u.banned
-                    ? `<button type="button" class="btn btn-success-outline" data-action="unban" data-user="${esc(u.username)}">Mở khóa</button>`
-                    : `<button type="button" class="btn btn-primary" data-action="ban" data-user="${esc(u.username)}">Khóa</button>`;
+                const actionBtn = isBanned
+                    ? `<button type="button" class="btn btn-success" data-action="unban" data-user="${esc(u.username)}">Mở khóa</button>`
+                    : `<button type="button" class="btn btn-danger-outline" data-action="ban" data-user="${esc(u.username)}">Khóa</button>`;
 
                 return `
                     <tr>
@@ -1038,7 +1028,7 @@
             try {
                 const res = await api("/api/admin/users");
                 state.users = Array.isArray(res.users) ? res.users : [];
-                state.users.sort((a, b) => Number(b.banned) - Number(a.banned));
+                state.users.sort((a, b) => Number(Boolean(b.banned)) - Number(Boolean(a.banned)));
                 updateStats();
                 renderTable();
             } catch (err) {
@@ -1062,7 +1052,7 @@
                 } else {
                     await loadUsers();
                 }
-                state.users.sort((a, b) => Number(b.banned) - Number(a.banned));
+                state.users.sort((a, b) => Number(Boolean(b.banned)) - Number(Boolean(a.banned)));
                 updateStats();
                 renderTable();
             }
@@ -1077,7 +1067,8 @@
             state.modalMode = mode;
             state.targetUser = username;
 
-            if (mode === "manual") {
+            if (mode === "manual-ban") {
+                updateDatalist(false);
                 els.modalTitle.textContent = "Khóa tài khoản";
                 els.modalDesc.textContent = "Nhập username cần khóa vĩnh viễn khỏi hệ thống M4 Chat.";
                 els.modalUserRow.classList.remove("hidden");
@@ -1086,6 +1077,16 @@
                 els.modalReasonInput.value = "Vi phạm điều khoản sử dụng M4 Chat.";
                 els.modalConfirmBtn.textContent = "Khóa tài khoản";
                 els.modalConfirmBtn.className = "btn btn-danger";
+            } else if (mode === "manual-unban") {
+                updateDatalist(true);
+                els.modalTitle.textContent = "Mở khóa tài khoản";
+                els.modalDesc.textContent = "Nhập hoặc chọn username đang bị khóa để mở lại quyền truy cập.";
+                els.modalUserRow.classList.remove("hidden");
+                const firstBanned = state.users.find(u => Boolean(u.banned));
+                els.modalUserInput.value = firstBanned ? firstBanned.username : "";
+                els.modalReasonRow.classList.add("hidden");
+                els.modalConfirmBtn.textContent = "Mở khóa";
+                els.modalConfirmBtn.className = "btn btn-success";
             } else if (mode === "ban") {
                 els.modalTitle.textContent = `Khóa tài khoản ${username}`;
                 els.modalDesc.innerHTML = `Tài khoản <strong>${esc(username)}</strong> sẽ bị ngắt kết nối và chặn đăng nhập vĩnh viễn.`;
@@ -1104,7 +1105,7 @@
             }
 
             els.actionModal.classList.add("is-open");
-            if (mode === "manual") {
+            if (mode === "manual-ban" || mode === "manual-unban") {
                 setTimeout(() => els.modalUserInput.focus(), 40);
             }
         }
@@ -1128,7 +1129,7 @@
                     state.users[idx].banReason = data.banReason || "";
                     state.users[idx].bannedAt = Number(data.bannedAt) || 0;
                     if (data.banned) state.users[idx].online = false;
-                    state.users.sort((a, b) => Number(b.banned) - Number(a.banned));
+                    state.users.sort((a, b) => Number(Boolean(b.banned)) - Number(Boolean(a.banned)));
                     updateStats();
                     renderTable();
                 }
@@ -1200,7 +1201,8 @@
             renderTable();
         });
 
-        els.manualBanBtn.addEventListener("click", () => openModal("manual"));
+        els.manualBanBtn.addEventListener("click", () => openModal("manual-ban"));
+        els.manualUnbanBtn.addEventListener("click", () => openModal("manual-unban"));
 
         els.usersTbody.addEventListener("click", e => {
             const btn = e.target.closest("[data-action]");
@@ -1229,7 +1231,8 @@
         });
 
         els.modalConfirmBtn.addEventListener("click", async () => {
-            const username = state.modalMode === "manual"
+            const isManual = state.modalMode === "manual-ban" || state.modalMode === "manual-unban";
+            const username = isManual
                 ? String(els.modalUserInput.value || "").trim().replace(/^@+/, "")
                 : state.targetUser;
 
@@ -1239,7 +1242,7 @@
                 return;
             }
 
-            const isBan = state.modalMode === "ban" || state.modalMode === "manual";
+            const isBan = state.modalMode === "ban" || state.modalMode === "manual-ban";
             const reason = String(els.modalReasonInput.value || "").trim();
 
             els.modalConfirmBtn.disabled = true;
