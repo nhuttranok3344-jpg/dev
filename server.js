@@ -35,10 +35,10 @@ const VALID_REACTIONS = ["like", "heart", "haha", "wow", "sad", "angry"];
 const VALID_GROUP_ROLES = ["member", "moderator", "admin"];
 
 const VALID_NITRO_TIERS = {
-    none:  { label: "Free",        pricePerMonth: 0 },
-    basic: { label: "Nitro Basic", pricePerMonth: 29000 },
-    boost: { label: "Nitro Boost", pricePerMonth: 79000 },
-    ultra: { label: "Nitro Ultra", pricePerMonth: 149000 }
+    none:  { label: "Free",        pricePerMonth: 0,      defaultMonths: 0 },
+    basic: { label: "Nitro Basic", pricePerMonth: 29000,  defaultMonths: 1 },
+    boost: { label: "Nitro Boost", pricePerMonth: 79000,  defaultMonths: 12 },
+    ultra: { label: "Nitro Max",   pricePerMonth: 149000, defaultMonths: 72 }
 };
 
 const PRESET_AVATAR_FRAMES = [
@@ -125,13 +125,13 @@ function cleanText(value, max = 1000) {
     return value.trim().slice(0, max);
 }
 
-function validImage(value, max = 20 * 1024 * 1024) {
-    return (
-        typeof value === "string" &&
-        value.length > 0 &&
-        value.length <= max &&
-        /^data:image\/[a-z0-9.+-]+(?:;[^,]+)?;base64,/i.test(value)
-    );
+function validImage(value, max = 35 * 1024 * 1024) {
+    if (typeof value !== "string") return false;
+    const v = value.trim();
+    if (!v || v.length > max) return false;
+    if (/^data:image\/[a-z0-9.+-]+(?:;[^,]+)?;base64,/i.test(v)) return true;
+    if (/^https?:\/\/.{5,2000}$/i.test(v)) return true;
+    return false;
 }
 
 function validVideo(value, max = 70 * 1024 * 1024) {
@@ -155,13 +155,33 @@ function isValidAvatarFrame(value) {
     return validImage(v, 5 * 1024 * 1024);
 }
 
-function resolveNitroState(nitroTier, nitroExpiresAt, avatarFrame) {
+function resolveNitroState(nitroTier, nitroExpiresAt, avatarFrame, nitroMonths) {
     const exp = Number(nitroExpiresAt) || 0;
     const isExpired = exp > 0 && exp < now();
-    const activeTier = isExpired ? "none" : (nitroTier || "none");
+    const rawTier = String(nitroTier || "none").toLowerCase();
+    const normalizedTier = rawTier === "max" ? "ultra" : rawTier;
+    const activeTier = isExpired
+        ? "none"
+        : (VALID_NITRO_TIERS[normalizedTier] ? normalizedTier : "none");
     const activeFrame = activeTier === "none" ? "none" : (avatarFrame || "none");
+
+    let months = 0;
+    if (activeTier !== "none") {
+        const storedMonths = Number(nitroMonths) || 0;
+        if (activeTier === "ultra") {
+            months = Math.max(storedMonths, 72);
+        } else if (storedMonths > 0) {
+            months = storedMonths;
+        } else if (activeTier === "boost") {
+            months = 12;
+        } else {
+            months = 1;
+        }
+    }
+
     return {
         nitroTier: activeTier,
+        nitroMonths: months,
         nitroExpiresAt: isExpired ? 0 : exp,
         avatarFrame: activeFrame
     };
@@ -224,12 +244,23 @@ async function initDatabase() {
 
     await pool.query(`
         ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS nitro_months INTEGER DEFAULT 0
+    `);
+
+    await pool.query(`
+        ALTER TABLE users
         ADD COLUMN IF NOT EXISTS nitro_expires_at BIGINT DEFAULT 0
     `);
 
     await pool.query(`
         ALTER TABLE users
         ADD COLUMN IF NOT EXISTS avatar_frame TEXT DEFAULT 'none'
+    `);
+
+    await pool.query(`
+        UPDATE users
+        SET nitro_months = 72
+        WHERE nitro_tier IN ('ultra', 'max') AND COALESCE(nitro_months, 0) < 72
     `);
 
     await pool.query(`
@@ -612,6 +643,7 @@ async function getUser(username) {
             COALESCE(verified, FALSE) AS verified,
             COALESCE(balance, 0) AS balance,
             COALESCE(nitro_tier, 'none') AS nitro_tier,
+            COALESCE(nitro_months, 0) AS nitro_months,
             COALESCE(nitro_expires_at, 0) AS nitro_expires_at,
             COALESCE(avatar_frame, 'none') AS avatar_frame,
             created_at,
@@ -627,7 +659,8 @@ async function getUser(username) {
     const nitro = resolveNitroState(
         row.nitro_tier,
         row.nitro_expires_at,
-        row.avatar_frame
+        row.avatar_frame,
+        row.nitro_months
     );
 
     return {
@@ -640,6 +673,7 @@ async function getUser(username) {
         verified: Boolean(row.verified),
         balance: Number(row.balance) || 0,
         nitroTier: nitro.nitroTier,
+        nitroMonths: nitro.nitroMonths,
         nitroExpiresAt: nitro.nitroExpiresAt,
         avatarFrame: nitro.avatarFrame,
         createdAt: Number(row.created_at),
@@ -687,6 +721,7 @@ async function createUser(username, password) {
         verified: Boolean(row.verified),
         balance: 0,
         nitroTier: "none",
+        nitroMonths: 0,
         nitroExpiresAt: 0,
         avatarFrame: "none",
         createdAt: Number(row.created_at),
@@ -920,7 +955,8 @@ async function changeUsernameDatabase(oldUsername, newUsername) {
         const nitro = resolveNitroState(
             row.nitro_tier,
             row.nitro_expires_at,
-            row.avatar_frame
+            row.avatar_frame,
+            row.nitro_months
         );
 
         return {
@@ -931,6 +967,7 @@ async function changeUsernameDatabase(oldUsername, newUsername) {
             cover: row.cover || "",
             balance: Number(row.balance) || 0,
             nitroTier: nitro.nitroTier,
+            nitroMonths: nitro.nitroMonths,
             nitroExpiresAt: nitro.nitroExpiresAt,
             avatarFrame: nitro.avatarFrame,
             createdAt: Number(row.created_at),
@@ -1109,37 +1146,29 @@ function clearAdminCookie(res) {
     });
 }
 
-function requireAdmin(req, res, next) {
+function hasValidAdminSession(req) {
     try {
         const token = req.cookies?.m4_admin_token;
-        if (!token) {
-            return res.status(401).json({
-                ok: false,
-                success: false,
-                error: "Chưa đăng nhập quyền Admin.",
-                message: "Chưa đăng nhập quyền Admin."
-            });
-        }
+        if (!token) return false;
         const payload = jwt.verify(token, JWT_SECRET);
-        if (payload?.role !== "m4_super_admin") {
-            return res.status(401).json({
-                ok: false,
-                success: false,
-                error: "Phiên Admin không hợp lệ.",
-                message: "Phiên Admin không hợp lệ."
-            });
-        }
-        req.isAdmin = true;
-        return next();
+        return payload?.role === "m4_super_admin";
     } catch {
+        return false;
+    }
+}
+
+function requireAdmin(req, res, next) {
+    if (!hasValidAdminSession(req)) {
         clearAdminCookie(res);
         return res.status(401).json({
             ok: false,
             success: false,
-            error: "Phiên Admin đã hết hạn.",
-            message: "Phiên Admin đã hết hạn."
+            error: "Chưa đăng nhập quyền Admin.",
+            message: "Chưa đăng nhập quyền Admin."
         });
     }
+    req.isAdmin = true;
+    return next();
 }
 
 /* =========================================================
@@ -1268,6 +1297,7 @@ app.post("/api/register", async (req, res) => {
                 cover: user.cover,
                 balance: user.balance,
                 nitroTier: user.nitroTier,
+                nitroMonths: user.nitroMonths,
                 nitroExpiresAt: user.nitroExpiresAt,
                 avatarFrame: user.avatarFrame,
                 online: false
@@ -1338,6 +1368,7 @@ app.post("/api/login", async (req, res) => {
                 cover: user.cover,
                 balance: user.balance,
                 nitroTier: user.nitroTier,
+                nitroMonths: user.nitroMonths,
                 nitroExpiresAt: user.nitroExpiresAt,
                 avatarFrame: user.avatarFrame,
                 online: isUserOnline(user.username)
@@ -1369,14 +1400,17 @@ app.get("/api/me", requireAuth, async (req, res) => {
         success: true,
         ok: true,
         authenticated: true,
+        isAdmin: hasValidAdminSession(req),
         user: {
             username: user.username,
             avatar: user.avatar,
             bio: user.bio,
             cover: user.cover,
             verified: Boolean(user.verified),
+            isAdmin: hasValidAdminSession(req),
             balance: user.balance,
             nitroTier: user.nitroTier,
+            nitroMonths: user.nitroMonths,
             nitroExpiresAt: user.nitroExpiresAt,
             avatarFrame: user.avatarFrame,
             friendCount: count,
@@ -1459,6 +1493,7 @@ app.post("/api/change-username", requireAuth, async (req, res) => {
                 cover: updatedUser.cover,
                 balance: updatedUser.balance,
                 nitroTier: updatedUser.nitroTier,
+                nitroMonths: updatedUser.nitroMonths,
                 nitroExpiresAt: updatedUser.nitroExpiresAt,
                 avatarFrame: updatedUser.avatarFrame,
                 online: isUserOnline(updatedUser.username)
@@ -1507,6 +1542,7 @@ app.post("/api/change-username", requireAuth, async (req, res) => {
 
 app.post("/api/logout", (req, res) => {
     clearAuthCookie(res);
+    clearAdminCookie(res);
 
     return res.json({
         success: true,
@@ -1595,9 +1631,10 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
             pool.query(`
                 SELECT
                     p.*,
-                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    COALESCE(NULLIF(u.avatar, ''), p.author_avatar, '') AS current_avatar,
                     COALESCE(u.verified, FALSE) AS author_verified,
                     COALESCE(u.nitro_tier, 'none') AS author_nitro_tier,
+                    COALESCE(u.nitro_months, 0) AS author_nitro_months,
                     COALESCE(u.nitro_expires_at, 0) AS author_nitro_expires_at,
                     COALESCE(u.avatar_frame, 'none') AS author_avatar_frame
                 FROM posts p
@@ -1609,9 +1646,10 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
             pool.query(`
                 SELECT
                     p.*,
-                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    COALESCE(NULLIF(u.avatar, ''), p.author_avatar, '') AS current_avatar,
                     COALESCE(u.verified, FALSE) AS author_verified,
                     COALESCE(u.nitro_tier, 'none') AS author_nitro_tier,
+                    COALESCE(u.nitro_months, 0) AS author_nitro_months,
                     COALESCE(u.nitro_expires_at, 0) AS author_nitro_expires_at,
                     COALESCE(u.avatar_frame, 'none') AS author_avatar_frame,
                     pr.created_at AS reposted_at
@@ -1625,9 +1663,10 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
             pool.query(`
                 SELECT DISTINCT ON (p.id)
                     p.*,
-                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    COALESCE(NULLIF(u.avatar, ''), p.author_avatar, '') AS current_avatar,
                     COALESCE(u.verified, FALSE) AS author_verified,
                     COALESCE(u.nitro_tier, 'none') AS author_nitro_tier,
+                    COALESCE(u.nitro_months, 0) AS author_nitro_months,
                     COALESCE(u.nitro_expires_at, 0) AS author_nitro_expires_at,
                     COALESCE(u.avatar_frame, 'none') AS author_avatar_frame,
                     r.created_at AS reacted_at
@@ -1644,7 +1683,8 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
             const nitro = resolveNitroState(
                 row.author_nitro_tier,
                 row.author_nitro_expires_at,
-                row.author_avatar_frame
+                row.author_avatar_frame,
+                row.author_nitro_months
             );
             return {
                 id: row.id,
@@ -1652,6 +1692,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                 avatar: row.current_avatar || row.author_avatar || "",
                 verified: Boolean(row.author_verified),
                 nitroTier: nitro.nitroTier,
+                nitroMonths: nitro.nitroMonths,
                 avatarFrame: nitro.avatarFrame,
                 content: row.content || "",
                 image: row.image || "",
@@ -1695,6 +1736,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                 cover: user.cover,
                 verified: Boolean(user.verified),
                 nitroTier: user.nitroTier,
+                nitroMonths: user.nitroMonths,
                 avatarFrame: user.avatarFrame,
                 friendCount,
                 postCount: postCountResult.rows[0].count,
@@ -1722,19 +1764,24 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
     }
 });
 
-app.post("/api/profile", requireAuth, async (req, res) => {
-    try {
-        const bio = req.body?.bio !== undefined
-            ? cleanText(req.body.bio, 500)
-            : req.user.bio;
-        const avatar = typeof req.body?.avatar === "string"
-            ? req.body.avatar
-            : undefined;
-        const cover = typeof req.body?.cover === "string"
-            ? req.body.cover
-            : undefined;
+async function syncUserAvatarInBackground(usernameKey, newAvatar) {
+    if (!usernameKey || !newAvatar) return;
+    await Promise.allSettled([
+        pool.query(`UPDATE posts SET author_avatar = $1 WHERE author_key = $2`, [newAvatar, usernameKey]),
+        pool.query(`UPDATE stories SET author_avatar = $1 WHERE author_key = $2`, [newAvatar, usernameKey]),
+        pool.query(`UPDATE post_comments SET author_avatar = $1 WHERE author_key = $2`, [newAvatar, usernameKey]),
+        pool.query(`UPDATE messages SET sender_avatar = $1 WHERE sender_key = $2`, [newAvatar, usernameKey]),
+        pool.query(`UPDATE group_messages SET sender_avatar = $1 WHERE sender_key = $2`, [newAvatar, usernameKey])
+    ]);
+}
 
-        if (avatar !== undefined && avatar !== "" && !validImage(avatar)) {
+async function handleSaveAvatar(req, res) {
+    try {
+        const avatar = typeof req.body?.avatar === "string"
+            ? req.body.avatar.trim()
+            : "";
+
+        if (!avatar || !validImage(avatar)) {
             return res.status(400).json({
                 success: false,
                 ok: false,
@@ -1742,13 +1789,90 @@ app.post("/api/profile", requireAuth, async (req, res) => {
             });
         }
 
-        if (cover !== undefined && cover !== "" && !validImage(cover, 20 * 1024 * 1024)) {
+        await pool.query(`
+            UPDATE users
+            SET avatar = $1
+            WHERE username_key = $2
+        `, [avatar, req.user.usernameKey]);
+
+        await syncUserAvatarInBackground(req.user.usernameKey, avatar);
+
+        const fresh = await getUser(req.user.username);
+
+        io.emit("user_avatar", {
+            username: fresh.username,
+            avatar: fresh.avatar
+        });
+
+        io.emit("profile_updated", {
+            username: fresh.username,
+            avatar: fresh.avatar,
+            bio: fresh.bio,
+            cover: fresh.cover
+        });
+
+        return res.json({
+            success: true,
+            ok: true,
+            avatar: fresh.avatar,
+            user: {
+                username: fresh.username,
+                avatar: fresh.avatar,
+                bio: fresh.bio,
+                cover: fresh.cover,
+                verified: Boolean(fresh.verified),
+                nitroTier: fresh.nitroTier,
+                nitroMonths: fresh.nitroMonths,
+                avatarFrame: fresh.avatarFrame
+            }
+        });
+    } catch (error) {
+        console.error("[SAVE AVATAR]", error);
+        return res.status(500).json({
+            success: false,
+            ok: false,
+            message: "Không thể lưu ảnh đại diện."
+        });
+    }
+}
+
+app.post("/api/avatar", requireAuth, handleSaveAvatar);
+app.put("/api/avatar", requireAuth, handleSaveAvatar);
+app.patch("/api/avatar", requireAuth, handleSaveAvatar);
+
+async function handleUpdateProfile(req, res) {
+    try {
+        const bio = req.body?.bio !== undefined
+            ? cleanText(req.body.bio, 500)
+            : req.user.bio;
+        const removeAvatar = req.body?.removeAvatar === true;
+        const removeCover = req.body?.removeCover === true;
+
+        const rawAvatar = typeof req.body?.avatar === "string"
+            ? req.body.avatar.trim()
+            : "";
+        const rawCover = typeof req.body?.cover === "string"
+            ? req.body.cover.trim()
+            : "";
+
+        if (rawAvatar && !validImage(rawAvatar)) {
+            return res.status(400).json({
+                success: false,
+                ok: false,
+                message: "Ảnh đại diện không hợp lệ hoặc quá lớn."
+            });
+        }
+
+        if (rawCover && !validImage(rawCover, 35 * 1024 * 1024)) {
             return res.status(400).json({
                 success: false,
                 ok: false,
                 message: "Ảnh bìa không hợp lệ hoặc quá lớn."
             });
         }
+
+        const nextAvatarParam = removeAvatar ? "" : (rawAvatar || null);
+        const nextCoverParam = removeCover ? "" : (rawCover || null);
 
         const result = await pool.query(`
             UPDATE users
@@ -1770,8 +1894,8 @@ app.post("/api/profile", requireAuth, async (req, res) => {
                 cover
         `, [
             bio,
-            avatar === undefined ? null : avatar,
-            cover === undefined ? null : cover,
+            nextAvatarParam,
+            nextCoverParam,
             req.user.usernameKey
         ]);
 
@@ -1783,27 +1907,39 @@ app.post("/api/profile", requireAuth, async (req, res) => {
             });
         }
 
-        const user = result.rows[0];
+        const row = result.rows[0];
 
-        if (avatar !== undefined && avatar !== "") {
+        if (rawAvatar) {
+            await syncUserAvatarInBackground(req.user.usernameKey, row.avatar);
             io.emit("user_avatar", {
-                username: user.username,
-                avatar: user.avatar
+                username: row.username,
+                avatar: row.avatar
             });
         }
 
+        const fresh = await getUser(row.username);
+
         io.emit("profile_updated", {
-            username: user.username,
-            avatar: user.avatar,
-            bio: user.bio,
-            cover: user.cover
+            username: fresh.username,
+            avatar: fresh.avatar,
+            bio: fresh.bio,
+            cover: fresh.cover
         });
 
         return res.json({
             success: true,
             ok: true,
             message: "Đã cập nhật hồ sơ.",
-            user
+            user: {
+                username: fresh.username,
+                avatar: fresh.avatar,
+                bio: fresh.bio,
+                cover: fresh.cover,
+                verified: Boolean(fresh.verified),
+                nitroTier: fresh.nitroTier,
+                nitroMonths: fresh.nitroMonths,
+                avatarFrame: fresh.avatarFrame
+            }
         });
 
     } catch (error) {
@@ -1815,7 +1951,11 @@ app.post("/api/profile", requireAuth, async (req, res) => {
             message: "Không thể cập nhật hồ sơ."
         });
     }
-});
+}
+
+app.post("/api/profile", requireAuth, handleUpdateProfile);
+app.put("/api/profile", requireAuth, handleUpdateProfile);
+app.patch("/api/profile", requireAuth, handleUpdateProfile);
 
 /* =========================================================
    USER API
@@ -1841,6 +1981,7 @@ app.get("/api/user/:username", async (req, res) => {
                 cover: user.cover,
                 verified: Boolean(user.verified),
                 nitroTier: user.nitroTier,
+                nitroMonths: user.nitroMonths,
                 avatarFrame: user.avatarFrame,
                 online: isUserOnline(user.username)
             }
@@ -1876,19 +2017,25 @@ async function getConversation(userA, userB) {
 
     const result = await pool.query(`
         SELECT
-            id,
-            sender_username AS username,
-            sender_avatar AS avatar,
-            receiver_key,
-            text,
-            image,
-            message_time AS time,
-            reply_username,
-            reply_text,
-            shared_post
-        FROM messages
-        WHERE conversation_key = $1
-        ORDER BY message_time ASC
+            m.id,
+            m.sender_username AS username,
+            COALESCE(NULLIF(u.avatar, ''), m.sender_avatar, '') AS avatar,
+            COALESCE(u.verified, FALSE) AS verified,
+            COALESCE(u.nitro_tier, 'none') AS nitro_tier,
+            COALESCE(u.nitro_months, 0) AS nitro_months,
+            COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
+            COALESCE(u.avatar_frame, 'none') AS avatar_frame,
+            m.receiver_key,
+            m.text,
+            m.image,
+            m.message_time AS time,
+            m.reply_username,
+            m.reply_text,
+            m.shared_post
+        FROM messages m
+        LEFT JOIN users u ON u.username_key = m.sender_key
+        WHERE m.conversation_key = $1
+        ORDER BY m.message_time ASC
         LIMIT 5000
     `, [key]);
 
@@ -1900,10 +2047,21 @@ async function getConversation(userA, userB) {
             } catch {}
         }
 
+        const nitro = resolveNitroState(
+            row.nitro_tier,
+            row.nitro_expires_at,
+            row.avatar_frame,
+            row.nitro_months
+        );
+
         return {
             id: row.id,
             username: row.username,
             avatar: row.avatar || "",
+            verified: Boolean(row.verified),
+            nitroTier: nitro.nitroTier,
+            nitroMonths: nitro.nitroMonths,
+            avatarFrame: nitro.avatarFrame,
             text: row.text || "",
             image: row.image || "",
             time: Number(row.time),
@@ -2028,9 +2186,10 @@ async function attachPostMeta(posts, currentUserKey) {
                 c.post_id,
                 c.author_key,
                 c.author_username,
-                COALESCE(u.avatar, c.author_avatar, '') AS avatar,
+                COALESCE(NULLIF(u.avatar, ''), c.author_avatar, '') AS avatar,
                 COALESCE(u.verified, FALSE) AS verified,
                 COALESCE(u.nitro_tier, 'none') AS nitro_tier,
+                COALESCE(u.nitro_months, 0) AS nitro_months,
                 COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
                 COALESCE(u.avatar_frame, 'none') AS avatar_frame,
                 COALESCE(ru.verified, FALSE) AS reply_to_verified,
@@ -2087,7 +2246,7 @@ async function attachPostMeta(posts, currentUserKey) {
     const commentMap = new Map();
     for (const c of commentsRes.rows) {
         if (!commentMap.has(c.post_id)) commentMap.set(c.post_id, []);
-        const cNitro = resolveNitroState(c.nitro_tier, c.nitro_expires_at, c.avatar_frame);
+        const cNitro = resolveNitroState(c.nitro_tier, c.nitro_expires_at, c.avatar_frame, c.nitro_months);
         commentMap.get(c.post_id).push({
             id: c.id,
             postId: c.post_id,
@@ -2095,6 +2254,7 @@ async function attachPostMeta(posts, currentUserKey) {
             avatar: c.avatar || "",
             verified: Boolean(c.verified),
             nitroTier: cNitro.nitroTier,
+            nitroMonths: cNitro.nitroMonths,
             avatarFrame: cNitro.avatarFrame,
             content: c.content || "",
             parentId: c.parent_id || null,
@@ -2238,6 +2398,7 @@ async function handleCreatePost(req, res) {
             avatar: post.author_avatar,
             verified: Boolean(user.verified),
             nitroTier: user.nitroTier,
+            nitroMonths: user.nitroMonths,
             avatarFrame: user.avatarFrame,
             content: post.content,
             image: post.image,
@@ -2300,9 +2461,10 @@ async function handleGetPosts(req, res) {
                     p.image,
                     COALESCE(p.video, '') AS video,
                     p.created_at,
-                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    COALESCE(NULLIF(u.avatar, ''), p.author_avatar, '') AS current_avatar,
                     COALESCE(u.verified, FALSE) AS author_verified,
                     COALESCE(u.nitro_tier, 'none') AS author_nitro_tier,
+                    COALESCE(u.nitro_months, 0) AS author_nitro_months,
                     COALESCE(u.nitro_expires_at, 0) AS author_nitro_expires_at,
                     COALESCE(u.avatar_frame, 'none') AS author_avatar_frame
                 FROM posts p
@@ -2322,9 +2484,10 @@ async function handleGetPosts(req, res) {
                     p.image,
                     COALESCE(p.video, '') AS video,
                     p.created_at,
-                    COALESCE(u.avatar, p.author_avatar, '') AS current_avatar,
+                    COALESCE(NULLIF(u.avatar, ''), p.author_avatar, '') AS current_avatar,
                     COALESCE(u.verified, FALSE) AS author_verified,
                     COALESCE(u.nitro_tier, 'none') AS author_nitro_tier,
+                    COALESCE(u.nitro_months, 0) AS author_nitro_months,
                     COALESCE(u.nitro_expires_at, 0) AS author_nitro_expires_at,
                     COALESCE(u.avatar_frame, 'none') AS author_avatar_frame
                 FROM posts p
@@ -2340,7 +2503,8 @@ async function handleGetPosts(req, res) {
             const nitro = resolveNitroState(
                 row.author_nitro_tier,
                 row.author_nitro_expires_at,
-                row.author_avatar_frame
+                row.author_avatar_frame,
+                row.author_nitro_months
             );
             return {
                 id: row.id,
@@ -2348,6 +2512,7 @@ async function handleGetPosts(req, res) {
                 avatar: row.current_avatar || "",
                 verified: Boolean(row.author_verified),
                 nitroTier: nitro.nitroTier,
+                nitroMonths: nitro.nitroMonths,
                 avatarFrame: nitro.avatarFrame,
                 content: row.content || "",
                 image: row.image || "",
@@ -2587,9 +2752,10 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
                 c.post_id,
                 c.author_key,
                 c.author_username,
-                COALESCE(u.avatar, c.author_avatar, '') AS avatar,
+                COALESCE(NULLIF(u.avatar, ''), c.author_avatar, '') AS avatar,
                 COALESCE(u.verified, FALSE) AS verified,
                 COALESCE(u.nitro_tier, 'none') AS nitro_tier,
+                COALESCE(u.nitro_months, 0) AS nitro_months,
                 COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
                 COALESCE(u.avatar_frame, 'none') AS avatar_frame,
                 COALESCE(ru.verified, FALSE) AS reply_to_verified,
@@ -2608,7 +2774,7 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
             ok: true,
             success: true,
             comments: rows.rows.map(c => {
-                const cNitro = resolveNitroState(c.nitro_tier, c.nitro_expires_at, c.avatar_frame);
+                const cNitro = resolveNitroState(c.nitro_tier, c.nitro_expires_at, c.avatar_frame, c.nitro_months);
                 return {
                     id: c.id,
                     postId: c.post_id,
@@ -2616,6 +2782,7 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
                     avatar: c.avatar || "",
                     verified: Boolean(c.verified),
                     nitroTier: cNitro.nitroTier,
+                    nitroMonths: cNitro.nitroMonths,
                     avatarFrame: cNitro.avatarFrame,
                     content: c.content || "",
                     parentId: c.parent_id || null,
@@ -2676,6 +2843,7 @@ app.post("/api/posts/:id/comments", requireAuth, async (req, res) => {
             avatar: req.user.avatar || "",
             verified: Boolean(req.user.verified),
             nitroTier: req.user.nitroTier,
+            nitroMonths: req.user.nitroMonths,
             avatarFrame: req.user.avatarFrame,
             content,
             parentId,
@@ -2929,6 +3097,7 @@ app.post("/api/stories", requireAuth, async (req, res) => {
             username: req.user.username,
             avatar: req.user.avatar || "",
             nitroTier: req.user.nitroTier,
+            nitroMonths: req.user.nitroMonths,
             avatarFrame: req.user.avatarFrame,
             caption: text,
             text,
@@ -3014,9 +3183,10 @@ app.get("/api/stories", requireAuth, async (req, res) => {
                 s.id,
                 s.author_key,
                 s.author_username,
-                COALESCE(u.avatar, s.author_avatar, '') AS avatar,
+                COALESCE(NULLIF(u.avatar, ''), s.author_avatar, '') AS avatar,
                 COALESCE(u.verified, FALSE) AS verified,
                 COALESCE(u.nitro_tier, 'none') AS nitro_tier,
+                COALESCE(u.nitro_months, 0) AS nitro_months,
                 COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
                 COALESCE(u.avatar_frame, 'none') AS avatar_frame,
                 s.text,
@@ -3031,7 +3201,7 @@ app.get("/api/stories", requireAuth, async (req, res) => {
             LEFT JOIN users u ON u.username_key = s.author_key
             LEFT JOIN story_likes sl ON sl.story_id = s.id
             WHERE s.created_at > $2
-            GROUP BY s.id, u.avatar, u.verified, u.nitro_tier, u.nitro_expires_at, u.avatar_frame
+            GROUP BY s.id, u.avatar, u.verified, u.nitro_tier, u.nitro_months, u.nitro_expires_at, u.avatar_frame
             ORDER BY s.created_at DESC
             LIMIT 100
         `, [userKey, cutoff]);
@@ -3041,13 +3211,14 @@ app.get("/api/stories", requireAuth, async (req, res) => {
             success: true,
             stories: rows.rows.map(r => {
                 const createdAt = Number(r.created_at);
-                const sNitro = resolveNitroState(r.nitro_tier, r.nitro_expires_at, r.avatar_frame);
+                const sNitro = resolveNitroState(r.nitro_tier, r.nitro_expires_at, r.avatar_frame, r.nitro_months);
                 return {
                     id: r.id,
                     username: r.author_username,
                     avatar: r.avatar || "",
                     verified: Boolean(r.verified),
                     nitroTier: sNitro.nitroTier,
+                    nitroMonths: sNitro.nitroMonths,
                     avatarFrame: sNitro.avatarFrame,
                     caption: r.text || "",
                     text: r.text || "",
@@ -3322,6 +3493,7 @@ app.get("/api/friends/:username", requireAuth, async (req, res) => {
                 avatar: user.avatar,
                 verified: Boolean(user.verified),
                 nitroTier: user.nitroTier,
+                nitroMonths: user.nitroMonths,
                 avatarFrame: user.avatarFrame,
                 online: isUserOnline(user.username)
             });
@@ -3536,8 +3708,12 @@ async function getGroupMessages(groupId, limit = 100) {
             gm.id,
             gm.group_id,
             gm.sender_username AS username,
-            COALESCE(u.avatar, gm.sender_avatar, '') AS avatar,
+            COALESCE(NULLIF(u.avatar, ''), gm.sender_avatar, '') AS avatar,
             COALESCE(u.verified, FALSE) AS verified,
+            COALESCE(u.nitro_tier, 'none') AS nitro_tier,
+            COALESCE(u.nitro_months, 0) AS nitro_months,
+            COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
+            COALESCE(u.avatar_frame, 'none') AS avatar_frame,
             gm.text,
             gm.image,
             gm.message_time AS time
@@ -3548,16 +3724,27 @@ async function getGroupMessages(groupId, limit = 100) {
         LIMIT $2
     `, [groupId, limit]);
 
-    return result.rows.map(r => ({
-        id: r.id,
-        groupId: r.group_id,
-        username: r.username,
-        avatar: r.avatar || "",
-        verified: Boolean(r.verified),
-        text: r.text || "",
-        image: r.image || "",
-        time: Number(r.time)
-    }));
+    return result.rows.map(r => {
+        const nitro = resolveNitroState(
+            r.nitro_tier,
+            r.nitro_expires_at,
+            r.avatar_frame,
+            r.nitro_months
+        );
+        return {
+            id: r.id,
+            groupId: r.group_id,
+            username: r.username,
+            avatar: r.avatar || "",
+            verified: Boolean(r.verified),
+            nitroTier: nitro.nitroTier,
+            nitroMonths: nitro.nitroMonths,
+            avatarFrame: nitro.avatarFrame,
+            text: r.text || "",
+            image: r.image || "",
+            time: Number(r.time)
+        };
+    });
 }
 
 async function getGroupData(groupId, userKey) {
@@ -4079,6 +4266,7 @@ app.get("/api/groups/:id/members", requireAuth, async (req, res) => {
                 u.avatar,
                 COALESCE(u.verified, FALSE) AS verified,
                 COALESCE(u.nitro_tier, 'none') AS nitro_tier,
+                COALESCE(u.nitro_months, 0) AS nitro_months,
                 COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
                 COALESCE(u.avatar_frame, 'none') AS avatar_frame
             FROM group_members gm
@@ -4095,12 +4283,13 @@ app.get("/api/groups/:id/members", requireAuth, async (req, res) => {
         `, [groupId]);
 
         const members = result.rows.map(row => {
-            const mNitro = resolveNitroState(row.nitro_tier, row.nitro_expires_at, row.avatar_frame);
+            const mNitro = resolveNitroState(row.nitro_tier, row.nitro_expires_at, row.avatar_frame, row.nitro_months);
             return {
                 username: row.username,
                 avatar: row.avatar || "",
                 verified: Boolean(row.verified),
                 nitroTier: mNitro.nitroTier,
+                nitroMonths: mNitro.nitroMonths,
                 avatarFrame: mNitro.avatarFrame,
                 role: row.role,
                 joinedAt: Number(row.joined_at),
@@ -4554,6 +4743,7 @@ io.on("connection", socket => {
                 username: user.username,
                 avatar: user.avatar,
                 nitroTier: user.nitroTier,
+                nitroMonths: user.nitroMonths,
                 avatarFrame: user.avatarFrame,
                 online: true
             });
@@ -4677,6 +4867,10 @@ io.on("connection", socket => {
 
                 username: sender.username,
                 avatar: sender.avatar,
+                verified: Boolean(sender.verified),
+                nitroTier: sender.nitroTier,
+                nitroMonths: sender.nitroMonths,
+                avatarFrame: sender.avatarFrame,
                 text,
                 image,
 
@@ -4794,6 +4988,7 @@ io.on("connection", socket => {
                 avatar: sender.avatar || "",
                 verified: Boolean(sender.verified),
                 nitroTier: sender.nitroTier,
+                nitroMonths: sender.nitroMonths,
                 avatarFrame: sender.avatarFrame,
                 text,
                 image,
@@ -5095,10 +5290,12 @@ io.on("connection", socket => {
             if (!socketUsername) return;
 
             const avatar = typeof data?.avatar === "string"
-                ? data.avatar
+                ? data.avatar.trim()
                 : "";
 
             if (!validImage(avatar)) return;
+
+            const userKey = normalizeUsername(socketUsername);
 
             await pool.query(`
                 UPDATE users
@@ -5106,10 +5303,17 @@ io.on("connection", socket => {
                 WHERE username_key = $2
             `, [
                 avatar,
-                normalizeUsername(socketUsername)
+                userKey
             ]);
 
+            await syncUserAvatarInBackground(userKey, avatar);
+
             io.emit("user_avatar", {
+                username: socketUsername,
+                avatar
+            });
+
+            io.emit("profile_updated", {
                 username: socketUsername,
                 avatar
             });
@@ -5131,40 +5335,44 @@ io.on("connection", socket => {
             if (!socketUsername) return;
 
             const bio = cleanText(data?.bio, 500);
-            const avatar = typeof data?.avatar === "string"
-                ? data.avatar
-                : undefined;
-            const cover = typeof data?.cover === "string"
-                ? data.cover
-                : undefined;
+            const rawAvatar = typeof data?.avatar === "string"
+                ? data.avatar.trim()
+                : "";
+            const rawCover = typeof data?.cover === "string"
+                ? data.cover.trim()
+                : "";
 
-            if (avatar && !validImage(avatar)) return;
-            if (cover && !validImage(cover, 20 * 1024 * 1024)) return;
+            if (rawAvatar && !validImage(rawAvatar)) return;
+            if (rawCover && !validImage(rawCover, 35 * 1024 * 1024)) return;
+
+            const userKey = normalizeUsername(socketUsername);
 
             const result = await pool.query(`
                 UPDATE users
                 SET
                     bio = $1,
-                    avatar = CASE
-                        WHEN $2::text IS NULL THEN avatar
-                        ELSE $2
-                    END,
-                    cover = CASE
-                        WHEN $3::text IS NULL THEN cover
-                        ELSE $3
-                    END
+                    avatar = COALESCE(NULLIF($2, ''), avatar),
+                    cover = COALESCE(NULLIF($3, ''), cover)
                 WHERE username_key = $4
                 RETURNING username, avatar, bio, cover
             `, [
                 bio,
-                avatar === undefined ? null : avatar,
-                cover === undefined ? null : cover,
-                normalizeUsername(socketUsername)
+                rawAvatar,
+                rawCover,
+                userKey
             ]);
 
             if (!result.rows.length) return;
 
             const user = result.rows[0];
+
+            if (rawAvatar) {
+                await syncUserAvatarInBackground(userKey, user.avatar);
+                io.emit("user_avatar", {
+                    username: user.username,
+                    avatar: user.avatar
+                });
+            }
 
             io.emit("profile_updated", user);
 
@@ -5351,6 +5559,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
                 COALESCE(u.verified, FALSE) AS verified,
                 COALESCE(u.balance, 0) AS balance,
                 COALESCE(u.nitro_tier, 'none') AS nitro_tier,
+                COALESCE(u.nitro_months, 0) AS nitro_months,
                 COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
                 COALESCE(u.avatar_frame, 'none') AS avatar_frame,
                 u.created_at,
@@ -5372,7 +5581,8 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
             const nitro = resolveNitroState(
                 row.nitro_tier,
                 row.nitro_expires_at,
-                row.avatar_frame
+                row.avatar_frame,
+                row.nitro_months
             );
             return {
                 username: row.username,
@@ -5381,6 +5591,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
                 verified: Boolean(row.verified),
                 balance: Number(row.balance) || 0,
                 nitroTier: nitro.nitroTier,
+                nitroMonths: nitro.nitroMonths,
                 nitroExpiresAt: nitro.nitroExpiresAt,
                 avatarFrame: nitro.avatarFrame,
                 online: isUserOnline(row.username),
@@ -5494,12 +5705,15 @@ app.get("/api/wallet", requireAuth, async (req, res) => {
         return res.json({
             ok: true,
             success: true,
+            isAdmin: hasValidAdminSession(req),
             wallet: {
                 username: user.username,
                 avatar: user.avatar,
                 verified: user.verified,
+                isAdmin: hasValidAdminSession(req),
                 balance: user.balance,
                 nitroTier: user.nitroTier,
+                nitroMonths: user.nitroMonths,
                 nitroExpiresAt: user.nitroExpiresAt,
                 avatarFrame: user.avatarFrame
             },
@@ -5548,6 +5762,7 @@ app.post("/api/avatar-frame", requireAuth, async (req, res) => {
         io.emit("user_nitro_updated", {
             username: req.user.username,
             nitroTier: req.user.nitroTier,
+            nitroMonths: req.user.nitroMonths,
             nitroExpiresAt: req.user.nitroExpiresAt,
             avatarFrame: frame
         });
@@ -5572,8 +5787,9 @@ app.post("/api/nitro/grant", requireAuth, async (req, res) => {
     const client = await pool.connect();
     try {
         const targetRaw = cleanUsername(req.body?.targetUsername || req.user.username);
-        const tier = String(req.body?.tier || "boost").toLowerCase();
-        const months = Math.min(Math.max(parseInt(req.body?.months, 10) || 1, 1), 24);
+        const rawTier = String(req.body?.tier || "boost").toLowerCase();
+        const tier = rawTier === "max" ? "ultra" : rawTier;
+        const months = Math.min(Math.max(parseInt(req.body?.months, 10) || 1, 1), 120);
         const requestedFrame = String(req.body?.frame || "discord_nitro").trim();
         const defaultFrame = isValidAvatarFrame(requestedFrame) && requestedFrame !== "none"
             ? requestedFrame
@@ -5614,10 +5830,15 @@ app.post("/api/nitro/grant", requireAuth, async (req, res) => {
             });
         }
 
+        const storedMonths = tier === "ultra"
+            ? Math.max(months, 72)
+            : (tier === "boost" ? Math.max(months, 12) : months);
+
         const baseTime = targetUser.nitroExpiresAt > now()
             ? targetUser.nitroExpiresAt
             : now();
-        const newExpiresAt = baseTime + months * 30 * 24 * 60 * 60 * 1000;
+        const effectiveMonthsForExp = tier === "ultra" ? Math.max(months, 72) : months;
+        const newExpiresAt = baseTime + effectiveMonthsForExp * 30 * 24 * 60 * 60 * 1000;
 
         await client.query(`
             UPDATE users
@@ -5629,13 +5850,14 @@ app.post("/api/nitro/grant", requireAuth, async (req, res) => {
             UPDATE users
             SET
                 nitro_tier = $1,
-                nitro_expires_at = $2,
+                nitro_months = $2,
+                nitro_expires_at = $3,
                 avatar_frame = CASE
-                    WHEN COALESCE(avatar_frame, 'none') = 'none' THEN $3
+                    WHEN COALESCE(avatar_frame, 'none') = 'none' THEN $4
                     ELSE avatar_frame
                 END
-            WHERE username_key = $4
-        `, [tier, newExpiresAt, defaultFrame, targetUser.usernameKey]);
+            WHERE username_key = $5
+        `, [tier, storedMonths, newExpiresAt, defaultFrame, targetUser.usernameKey]);
 
         const isSelf = req.user.usernameKey === targetUser.usernameKey;
 
@@ -5668,13 +5890,15 @@ app.post("/api/nitro/grant", requireAuth, async (req, res) => {
         io.emit("user_nitro_updated", {
             username: updatedTarget.username,
             nitroTier: updatedTarget.nitroTier,
+            nitroMonths: updatedTarget.nitroMonths,
             nitroExpiresAt: updatedTarget.nitroExpiresAt,
             avatarFrame: updatedTarget.avatarFrame
         });
 
         sendToUser(targetUser.username, "wallet_updated", {
             balance: updatedTarget.balance,
-            nitroTier: updatedTarget.nitroTier
+            nitroTier: updatedTarget.nitroTier,
+            nitroMonths: updatedTarget.nitroMonths
         });
 
         return res.json({
@@ -5687,6 +5911,7 @@ app.post("/api/nitro/grant", requireAuth, async (req, res) => {
             target: {
                 username: updatedTarget.username,
                 nitroTier: updatedTarget.nitroTier,
+                nitroMonths: updatedTarget.nitroMonths,
                 nitroExpiresAt: updatedTarget.nitroExpiresAt,
                 avatarFrame: updatedTarget.avatarFrame
             }
@@ -5718,8 +5943,10 @@ app.post("/api/admin/users/:username/grant", requireAdmin, async (req, res) => {
         }
 
         const addBalance = Number(req.body?.addBalance) || 0;
-        const nitroTier = req.body?.nitroTier;
+        const rawTier = req.body?.nitroTier ? String(req.body.nitroTier).toLowerCase() : "";
+        const nitroTier = rawTier === "max" ? "ultra" : rawTier;
         const days = Number(req.body?.days);
+        const requestedMonths = Number(req.body?.months) || 0;
         const avatarFrame = String(req.body?.avatarFrame || "").trim();
 
         await client.query("BEGIN");
@@ -5750,22 +5977,40 @@ app.post("/api/admin/users/:username/grant", requireAdmin, async (req, res) => {
         }
 
         if (nitroTier && VALID_NITRO_TIERS[nitroTier]) {
-            const expiresAt = nitroTier === "none"
-                ? 0
-                : (Number.isFinite(days) && days > 0 ? now() + days * 86400000 : 0);
-
             const frameToSet = nitroTier === "none"
                 ? "none"
                 : (isValidAvatarFrame(avatarFrame) && avatarFrame !== "none" ? avatarFrame : "discord_nitro");
+
+            let monthsToSet = 0;
+            if (nitroTier !== "none") {
+                if (nitroTier === "ultra") {
+                    monthsToSet = Math.max(requestedMonths, 72);
+                } else if (requestedMonths > 0) {
+                    monthsToSet = requestedMonths;
+                } else if (Number.isFinite(days) && days >= 30) {
+                    monthsToSet = Math.round(days / 30);
+                } else if (nitroTier === "boost") {
+                    monthsToSet = 12;
+                } else {
+                    monthsToSet = 1;
+                }
+            }
+
+            let expiresAt = 0;
+            if (nitroTier !== "none" && Number.isFinite(days) && days > 0) {
+                const effectiveDays = nitroTier === "ultra" ? Math.max(days, 72 * 30) : days;
+                expiresAt = now() + effectiveDays * 86400000;
+            }
 
             await client.query(`
                 UPDATE users
                 SET
                     nitro_tier = $1,
-                    nitro_expires_at = $2,
-                    avatar_frame = $3
-                WHERE username_key = $4
-            `, [nitroTier, expiresAt, frameToSet, target.usernameKey]);
+                    nitro_months = $2,
+                    nitro_expires_at = $3,
+                    avatar_frame = $4
+                WHERE username_key = $5
+            `, [nitroTier, monthsToSet, expiresAt, frameToSet, target.usernameKey]);
 
             await client.query(`
                 INSERT INTO wallet_transactions (
@@ -5792,13 +6037,15 @@ app.post("/api/admin/users/:username/grant", requireAdmin, async (req, res) => {
         io.emit("user_nitro_updated", {
             username: fresh.username,
             nitroTier: fresh.nitroTier,
+            nitroMonths: fresh.nitroMonths,
             nitroExpiresAt: fresh.nitroExpiresAt,
             avatarFrame: fresh.avatarFrame
         });
 
         sendToUser(fresh.username, "wallet_updated", {
             balance: fresh.balance,
-            nitroTier: fresh.nitroTier
+            nitroTier: fresh.nitroTier,
+            nitroMonths: fresh.nitroMonths
         });
 
         return res.json({
@@ -5808,6 +6055,7 @@ app.post("/api/admin/users/:username/grant", requireAdmin, async (req, res) => {
                 username: fresh.username,
                 balance: fresh.balance,
                 nitroTier: fresh.nitroTier,
+                nitroMonths: fresh.nitroMonths,
                 nitroExpiresAt: fresh.nitroExpiresAt,
                 avatarFrame: fresh.avatarFrame
             }
