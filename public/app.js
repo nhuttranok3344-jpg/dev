@@ -868,6 +868,82 @@ document.addEventListener("DOMContentLoaded", () => {
                 line-height: 1 !important;
             }
             /* =====================================================
+               M4 NITRO BADGES, AVATAR FRAMES & POST HIGHLIGHT
+            ===================================================== */
+            .m4-nitro-badge {
+                display: inline-flex;
+                align-items: center;
+                gap: 3px;
+                padding: 1px 6px;
+                margin-left: 5px;
+                border-radius: 999px;
+                font-size: 10.5px;
+                font-weight: 700;
+                line-height: 1.35;
+                vertical-align: middle;
+                white-space: nowrap;
+            }
+            .m4-nitro-basic {
+                background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(99, 102, 241, 0.28));
+                border: 1px solid rgba(56, 189, 248, 0.55);
+                color: #7dd3fc;
+            }
+            .m4-nitro-boost {
+                background: linear-gradient(135deg, rgba(236, 72, 153, 0.25), rgba(168, 85, 247, 0.32));
+                border: 1px solid rgba(236, 72, 153, 0.65);
+                color: #f472b6;
+            }
+            .m4-nitro-ultra {
+                background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(239, 68, 68, 0.28), rgba(168, 85, 247, 0.3));
+                border: 1px solid rgba(251, 191, 36, 0.75);
+                color: #fde68a;
+            }
+            .m4-nitro-name-basic {
+                background: linear-gradient(90deg, #38bdf8, #818cf8);
+                -webkit-background-clip: text;
+                -webkit-text-fill-color: transparent;
+                font-weight: 700;
+            }
+            .m4-nitro-name-boost {
+                background: linear-gradient(90deg, #f472b6, #c084fc, #60a5fa);
+                -webkit-background-clip: text;
+                -webkit-text-fill-color: transparent;
+                font-weight: 700;
+            }
+            .m4-nitro-name-ultra {
+                background: linear-gradient(90deg, #fde047, #fb923c, #f472b6, #a78bfa);
+                -webkit-background-clip: text;
+                -webkit-text-fill-color: transparent;
+                font-weight: 800;
+            }
+            .social-post-card.m4-post-nitro-basic {
+                border: 1px solid rgba(56, 189, 248, 0.42) !important;
+                box-shadow: 0 6px 24px rgba(56, 189, 248, 0.12) !important;
+            }
+            .social-post-card.m4-post-nitro-boost {
+                border: 1px solid rgba(236, 72, 153, 0.48) !important;
+                box-shadow: 0 8px 28px rgba(236, 72, 153, 0.15) !important;
+            }
+            .social-post-card.m4-post-nitro-ultra {
+                border: 1px solid rgba(251, 191, 36, 0.55) !important;
+                box-shadow: 0 10px 32px rgba(245, 158, 11, 0.18) !important;
+            }
+            .m4-frame-discord_nitro {
+                box-shadow: 0 0 0 2.5px #ec4899, 0 0 12px rgba(236, 72, 153, 0.65) !important;
+            }
+            .m4-frame-cyber_pulse {
+                box-shadow: 0 0 0 2.5px #06b6d4, 0 0 12px rgba(6, 182, 212, 0.7) !important;
+            }
+            .m4-frame-solar_flare {
+                box-shadow: 0 0 0 2.5px #f59e0b, 0 0 12px rgba(245, 158, 11, 0.7) !important;
+            }
+            .m4-frame-matrix_orbit {
+                box-shadow: 0 0 0 2.5px #22c55e, 0 0 12px rgba(34, 197, 94, 0.7) !important;
+            }
+            .m4-frame-void_lightning {
+                box-shadow: 0 0 0 2.5px #a855f7, 0 0 14px rgba(168, 85, 247, 0.75) !important;
+            }
+            /* =====================================================
                M4 VOICE CALL UI & HEADER BUTTON
             ===================================================== */
             .m4-voice-call-btn {
@@ -1182,9 +1258,68 @@ document.addEventListener("DOMContentLoaded", () => {
         `;
     }
 
+    const userNitroMap = new Map();
+    const userAvatarCache = new Map();
+    const PRESET_AVATAR_FRAMES = new Set([
+        "discord_nitro",
+        "cyber_pulse",
+        "solar_flare",
+        "matrix_orbit",
+        "void_lightning"
+    ]);
+    const NITRO_TIER_META = {
+        basic: { label: "Nitro", icon: "💎", className: "m4-nitro-basic", nameClass: "m4-nitro-name-basic" },
+        boost: { label: "Boost", icon: "🚀", className: "m4-nitro-boost", nameClass: "m4-nitro-name-boost" },
+        ultra: { label: "Max", icon: "👑", className: "m4-nitro-ultra", nameClass: "m4-nitro-name-ultra" }
+    };
+
+    function setUserNitroState(username, info = {}) {
+        const key = normalize(username);
+        if (!key || !info || typeof info !== "object") return;
+        const prev = userNitroMap.get(key) || { nitroTier: "none", nitroMonths: 0, avatarFrame: "none" };
+        const rawTier = info.nitroTier !== undefined ? String(info.nitroTier || "none").toLowerCase() : prev.nitroTier;
+        const normalizedTier = rawTier === "max" ? "ultra" : rawTier;
+        userNitroMap.set(key, {
+            nitroTier: NITRO_TIER_META[normalizedTier] ? normalizedTier : "none",
+            nitroMonths: info.nitroMonths !== undefined ? Number(info.nitroMonths || 0) : prev.nitroMonths,
+            avatarFrame: info.avatarFrame !== undefined ? String(info.avatarFrame || "none") : prev.avatarFrame
+        });
+        if (info.avatar && isImageAvatar(info.avatar)) {
+            userAvatarCache.set(key, String(info.avatar).trim());
+        }
+    }
+
+    function getUserNitroState(username) {
+        const key = normalize(username);
+        if (!key) return { nitroTier: "none", nitroMonths: 0, avatarFrame: "none" };
+        if (userNitroMap.has(key)) return userNitroMap.get(key);
+        if (currentUser && normalize(currentUser.username) === key) {
+            return {
+                nitroTier: currentUser.nitroTier || "none",
+                nitroMonths: Number(currentUser.nitroMonths || 0),
+                avatarFrame: currentUser.avatarFrame || "none"
+            };
+        }
+        return { nitroTier: "none", nitroMonths: 0, avatarFrame: "none" };
+    }
+
+    function getNitroBadgeHTML(username, explicitTier = "") {
+        const state = getUserNitroState(username);
+        const rawTier = String(explicitTier || state.nitroTier || "none").toLowerCase();
+        const tier = rawTier === "max" ? "ultra" : rawTier;
+        const meta = NITRO_TIER_META[tier];
+        if (!meta) return "";
+        const months = Number(state.nitroMonths || 0);
+        const title = months > 0 ? `Nitro (${months} tháng)` : `Nitro ${meta.label}`;
+        return `<span class="m4-nitro-badge ${meta.className}" title="${escapeHTML(title)}">${meta.icon} ${meta.label}</span>`;
+    }
+
     function renderUsernameWithBadge(username, explicitFlag = undefined) {
         const safeName = escapeHTML(username || "User");
-        return `${safeName}${getVerifiedBadgeHTML(username, explicitFlag)}`;
+        const state = getUserNitroState(username);
+        const meta = NITRO_TIER_META[state.nitroTier];
+        const nameSpan = meta ? `<span class="${meta.nameClass}">${safeName}</span>` : safeName;
+        return `${nameSpan}${getVerifiedBadgeHTML(username, explicitFlag)}${getNitroBadgeHTML(username)}`;
     }
 
     function refreshAllVisibleVerifiedBadges() {
@@ -1357,14 +1492,25 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function renderAvatar(value, username = "") {
-        const avatar = String(
-            value || getInitial(username)
-        ).trim();
+        const key = normalize(username);
+        let rawVal = String(value || "").trim();
+        if (isImageAvatar(rawVal) && key) {
+            userAvatarCache.set(key, rawVal);
+        } else if (!isImageAvatar(rawVal) && key && userAvatarCache.has(key)) {
+            rawVal = userAvatarCache.get(key);
+        } else if (!isImageAvatar(rawVal) && currentUser && key && normalize(currentUser.username) === key && isImageAvatar(currentUser.avatar)) {
+            rawVal = String(currentUser.avatar).trim();
+        }
+
+        const nitroState = getUserNitroState(username);
+        const frame = nitroState.avatarFrame || "none";
+        const frameClass = PRESET_AVATAR_FRAMES.has(frame) ? ` m4-frame-${frame}` : "";
+        const avatar = String(rawVal || getInitial(username)).trim();
 
         if (isImageAvatar(avatar)) {
             return `
                 <img
-                    class="avatar-image"
+                    class="avatar-image${frameClass}"
                     src="${escapeHTML(avatar)}"
                     alt="${escapeHTML(username || "Avatar")}"
                     loading="lazy"
@@ -1373,7 +1519,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         return `
-            <span class="avatar-letter">
+            <span class="avatar-letter${frameClass}">
                 ${escapeHTML(avatar || getInitial(username))}
             </span>
         `;
@@ -2550,8 +2696,16 @@ document.addEventListener("DOMContentLoaded", () => {
     function renderSocialPost(post, target = socialFeedList, options = {}) {
         if (!target || !post) return;
 
+        if (post.nitroTier || post.avatarFrame || post.avatar) {
+            setUserNitroState(post.username, post);
+        }
+        const authorNitro = getUserNitroState(post.username);
+        const postNitroClass = NITRO_TIER_META[authorNitro.nitroTier]
+            ? ` m4-post-nitro-${authorNitro.nitroTier}`
+            : "";
+
         const article = document.createElement("article");
-        article.className = "social-post-card";
+        article.className = `social-post-card${postNitroClass}`;
         article.dataset.postId = String(post.id || "");
         article.style.cssText = "width:100%;max-width:100%;margin:0;box-sizing:border-box;";
 
@@ -3024,12 +3178,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const tabBar = document.createElement("div");
         tabBar.style.cssText =
-            "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.12);";
+            "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.12);width:100%;box-sizing:border-box;";
 
         const tabs = [
             { key: "posts", label: `📝 Bài viết (${ownPosts.length})` },
-            { key: "reposts", label: `🔁 Bài đăng đã đăng lại (${profileReposts.length})` },
-            { key: "liked_videos", label: `❤️ Video đã thích (${profileLikedVideos.length})` }
+            { key: "reposts", label: `🔁 Đăng lại (${profileReposts.length})` },
+            { key: "liked_videos", label: `❤️ Đã thích (${profileLikedVideos.length})` }
         ];
 
         tabs.forEach(tab => {
@@ -3037,8 +3191,9 @@ document.addEventListener("DOMContentLoaded", () => {
             btn.type = "button";
             const isActive = activeProfileTab === tab.key;
             btn.textContent = tab.label;
+            btn.title = tab.label;
             btn.style.cssText =
-                `padding:7px 13px;border-radius:9px;border:1px solid ${isActive ? "#5865f2" : "rgba(255,255,255,.16)"};background:${isActive ? "rgba(88,101,242,.26)" : "rgba(255,255,255,.04)"};color:inherit;font-size:13px;font-weight:${isActive ? "700" : "500"};cursor:pointer;`;
+                `padding:7px 4px;border-radius:9px;border:1px solid ${isActive ? "#5865f2" : "rgba(255,255,255,.16)"};background:${isActive ? "rgba(88,101,242,.28)" : "rgba(255,255,255,.04)"};color:inherit;font-size:12px;font-weight:${isActive ? "700" : "500"};cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;min-width:0;`;
             btn.addEventListener("click", () => {
                 activeProfileTab = tab.key;
                 renderOwnProfilePosts();
@@ -4738,8 +4893,21 @@ document.addEventListener("DOMContentLoaded", () => {
             if (typeof currentUser.verified === "boolean") {
                 setUserVerifiedState(currentUser.username, currentUser.verified);
             }
+            setUserNitroState(currentUser.username, currentUser);
 
             updateCurrentUserUI();
+        });
+
+        socket.on("user_nitro_updated", data => {
+            if (!data?.username) return;
+            setUserNitroState(data.username, data);
+            if (currentUser && normalize(currentUser.username) === normalize(data.username)) {
+                currentUser.nitroTier = data.nitroTier;
+                currentUser.nitroMonths = data.nitroMonths;
+                currentUser.nitroExpiresAt = data.nitroExpiresAt;
+                currentUser.avatarFrame = data.avatarFrame;
+            }
+            refreshAllVisibleVerifiedBadges();
         });
 
         socket.on("user_verified", data => {
@@ -6423,13 +6591,44 @@ document.addEventListener("DOMContentLoaded", () => {
         avatarUpload.value = "";
     });
 
-    function updateAvatar(avatar) {
-        if (!socket?.connected) {
-            showToast("Chưa kết nối máy chủ.", "error");
-            return;
-        }
+    async function updateAvatar(avatar) {
+        const cleanAvatar = String(avatar || "").trim();
+        if (!cleanAvatar) return;
 
-        socket.emit("update_avatar", { avatar });
+        try {
+            const res = await fetch("/api/avatar", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify({ avatar: cleanAvatar })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                showToast(data.message || data.error || "Không thể lưu ảnh đại diện.", "error");
+                return;
+            }
+
+            const savedAvatar = String(data.avatar || cleanAvatar).trim();
+            if (currentUser) {
+                currentUser.avatar = savedAvatar;
+                userAvatarCache.set(normalize(currentUser.username), savedAvatar);
+            }
+
+            if (socket?.connected) {
+                socket.emit("update_avatar", { avatar: savedAvatar });
+            }
+
+            updateCurrentUserUI();
+            syncM4SocialAccount();
+            renderSocialFeed();
+            renderOwnProfilePosts();
+            renderStoriesBar();
+            renderFriends();
+            showToast("Đã lưu ảnh đại diện vĩnh viễn!", "success");
+        } catch (err) {
+            console.error("[UPDATE AVATAR]", err);
+            showToast("Lỗi kết nối khi lưu ảnh đại diện.", "error");
+        }
     }
 
     /* =====================================================
