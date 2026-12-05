@@ -1,0 +1,1668 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+    <title>M4 Moderation — Quản lý khóa tài khoản</title>
+    <link rel="icon" type="image/png" href="https://files.catbox.moe/w6bjo8.png">
+    <style>
+        :root {
+            --m4-bg-base: #0b0d14;
+            --m4-bg-surface: rgba(17, 20, 32, 0.85);
+            --m4-bg-elevated: #141826;
+            --m4-bg-input: rgba(9, 11, 18, 0.82);
+            --m4-border: rgba(255, 255, 255, 0.08);
+            --m4-border-hover: rgba(255, 255, 255, 0.16);
+            --m4-text-primary: #f1f5f9;
+            --m4-text-secondary: #94a3b8;
+            --m4-text-muted: #64748b;
+            --m4-accent: #5865f2;
+            --m4-accent-hover: #4752c4;
+            --m4-nitro: #eb459e;
+            --m4-cyan: #38bdf8;
+            --m4-danger: #f23f43;
+            --m4-danger-hover: #d83538;
+            --m4-danger-bg: rgba(242, 63, 67, 0.12);
+            --m4-success: #23a55a;
+            --m4-success-bg: rgba(35, 165, 90, 0.12);
+            --m4-radius-lg: 16px;
+            --m4-radius-md: 10px;
+            --m4-radius-sm: 8px;
+            --m4-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            --m4-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: var(--m4-font-sans);
+            background-color: var(--m4-bg-base);
+            background-image:
+                radial-gradient(circle at 12% 8%, rgba(242, 63, 67, 0.11), transparent 34%),
+                radial-gradient(circle at 88% 12%, rgba(88, 101, 242, 0.14), transparent 38%),
+                linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 32px 32px, 32px 32px;
+            color: var(--m4-text-primary);
+            min-height: 100vh;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .is-hidden {
+            display: none !important;
+        }
+
+        /* Top Navbar */
+        .m4-topbar {
+            position: sticky;
+            top: 0;
+            z-index: 100;
+            background: rgba(11, 13, 20, 0.84);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1px solid var(--m4-border);
+        }
+
+        .m4-topbar__inner {
+            max-width: 1220px;
+            margin: 0 auto;
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .m4-brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            text-decoration: none;
+            color: var(--m4-text-primary);
+        }
+
+        .m4-brand__logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 11px;
+            object-fit: cover;
+            border: 1px solid rgba(242, 63, 67, 0.4);
+            background: var(--m4-bg-elevated);
+            flex-shrink: 0;
+        }
+
+        .m4-brand__title {
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: -0.01em;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .m4-brand__tag {
+            font-family: var(--m4-font-mono);
+            font-size: 10.5px;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: var(--m4-danger-bg);
+            border: 1px solid rgba(242, 63, 67, 0.35);
+            color: #fca5a5;
+            letter-spacing: 0.04em;
+        }
+
+        .m4-brand__sub {
+            font-size: 12px;
+            color: var(--m4-text-secondary);
+        }
+
+        .m4-nav {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .m4-nav__link {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 8px 13px;
+            border-radius: var(--m4-radius-md);
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+            color: var(--m4-text-secondary);
+            background: transparent;
+            border: 1px solid transparent;
+            cursor: pointer;
+            transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+        }
+
+        .m4-nav__link svg {
+            width: 15px;
+            height: 15px;
+            opacity: 0.85;
+        }
+
+        .m4-nav__link:hover {
+            color: var(--m4-text-primary);
+            background: rgba(255, 255, 255, 0.05);
+            border-color: var(--m4-border);
+        }
+
+        .m4-nav__link.is-active {
+            color: #fff;
+            background: rgba(242, 63, 67, 0.16);
+            border-color: rgba(242, 63, 67, 0.42);
+        }
+
+        .m4-nav__link--logout {
+            color: #fca5a5;
+            border-color: rgba(242, 63, 67, 0.22);
+            margin-left: 4px;
+        }
+
+        .m4-nav__link--logout:hover {
+            background: rgba(242, 63, 67, 0.18);
+            border-color: rgba(242, 63, 67, 0.45);
+            color: #fff;
+        }
+
+        /* Layout */
+        .m4-container {
+            max-width: 1220px;
+            margin: 0 auto;
+            padding: 24px 20px 64px;
+        }
+
+        /* Auth Gate */
+        .auth-gate {
+            min-height: calc(100vh - 76px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .auth-card {
+            width: 100%;
+            max-width: 400px;
+            background: var(--m4-bg-surface);
+            backdrop-filter: blur(18px);
+            border: 1px solid var(--m4-border-hover);
+            border-radius: var(--m4-radius-lg);
+            padding: 28px 24px;
+            box-shadow: 0 24px 56px rgba(0, 0, 0, 0.5);
+        }
+
+        .auth-card__head {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 18px;
+        }
+
+        .auth-card__logo {
+            width: 46px;
+            height: 46px;
+            border-radius: 12px;
+            object-fit: cover;
+            border: 1px solid rgba(242, 63, 67, 0.45);
+        }
+
+        .auth-card__title {
+            font-size: 18px;
+            font-weight: 700;
+        }
+
+        .auth-card__desc {
+            font-size: 12.5px;
+            color: var(--m4-text-secondary);
+            margin-top: 2px;
+        }
+
+        .form-group {
+            margin-bottom: 14px;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--m4-text-secondary);
+            margin-bottom: 6px;
+        }
+
+        .m4-input {
+            width: 100%;
+            padding: 10px 13px;
+            border-radius: var(--m4-radius-md);
+            border: 1px solid var(--m4-border-hover);
+            background: var(--m4-bg-input);
+            color: var(--m4-text-primary);
+            font-family: inherit;
+            font-size: 13.5px;
+            outline: none;
+            transition: border-color 0.16s ease, box-shadow 0.16s ease;
+        }
+
+        .m4-input:focus {
+            border-color: var(--m4-accent);
+            box-shadow: 0 0 0 3px rgba(88, 101, 242, 0.2);
+        }
+
+        .m4-input--danger:focus {
+            border-color: var(--m4-danger);
+            box-shadow: 0 0 0 3px rgba(242, 63, 67, 0.18);
+        }
+
+        .auth-error {
+            min-height: 18px;
+            margin-top: 10px;
+            font-size: 12.5px;
+            color: #fca5a5;
+        }
+
+        /* Buttons */
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            padding: 10px 16px;
+            border-radius: var(--m4-radius-md);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            border: 1px solid transparent;
+            cursor: pointer;
+            transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease, opacity 0.16s ease;
+            white-space: nowrap;
+        }
+
+        .btn svg {
+            width: 15px;
+            height: 15px;
+            flex-shrink: 0;
+        }
+
+        .btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        .btn--full {
+            width: 100%;
+        }
+
+        .btn--danger {
+            background: var(--m4-danger);
+            color: #fff;
+        }
+
+        .btn--danger:hover:not(:disabled) {
+            background: var(--m4-danger-hover);
+        }
+
+        .btn--success {
+            background: var(--m4-success);
+            color: #fff;
+        }
+
+        .btn--success:hover:not(:disabled) {
+            background: #1e8e4c;
+        }
+
+        .btn--ghost {
+            background: rgba(255, 255, 255, 0.04);
+            border-color: var(--m4-border-hover);
+            color: var(--m4-text-primary);
+        }
+
+        .btn--ghost:hover:not(:disabled) {
+            background: rgba(255, 255, 255, 0.09);
+        }
+
+        .btn--sm {
+            padding: 6px 11px;
+            font-size: 12px;
+            border-radius: var(--m4-radius-sm);
+        }
+
+        .btn--outline-danger {
+            background: rgba(242, 63, 67, 0.12);
+            border-color: rgba(242, 63, 67, 0.42);
+            color: #fca5a5;
+        }
+
+        .btn--outline-danger:hover:not(:disabled) {
+            background: var(--m4-danger);
+            border-color: var(--m4-danger);
+            color: #fff;
+        }
+
+        .btn--outline-success {
+            background: rgba(35, 165, 90, 0.12);
+            border-color: rgba(35, 165, 90, 0.42);
+            color: #6ee7b7;
+        }
+
+        .btn--outline-success:hover:not(:disabled) {
+            background: var(--m4-success);
+            border-color: var(--m4-success);
+            color: #fff;
+        }
+
+        /* KPI Stats */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 14px;
+            margin-bottom: 20px;
+        }
+
+        @media (max-width: 900px) {
+            .stats-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 480px) {
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .stat-card {
+            background: var(--m4-bg-surface);
+            border: 1px solid var(--m4-border);
+            border-radius: var(--m4-radius-lg);
+            padding: 16px 18px;
+            backdrop-filter: blur(14px);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        .stat-card--danger {
+            border-color: rgba(242, 63, 67, 0.32);
+        }
+
+        .stat-label {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--m4-text-secondary);
+            margin-bottom: 4px;
+        }
+
+        .stat-card--danger .stat-label {
+            color: #fca5a5;
+        }
+
+        .stat-val {
+            font-family: var(--m4-font-mono);
+            font-size: 24px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            color: var(--m4-text-primary);
+        }
+
+        .stat-card--danger .stat-val {
+            color: #f87171;
+        }
+
+        .stat-card--success .stat-val {
+            color: #4ade80;
+        }
+
+        .stat-card--info .stat-val {
+            color: var(--m4-cyan);
+        }
+
+        .stat-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(88, 101, 242, 0.14);
+            color: #818cf8;
+            flex-shrink: 0;
+        }
+
+        .stat-icon svg {
+            width: 19px;
+            height: 19px;
+        }
+
+        .stat-card--danger .stat-icon {
+            background: rgba(242, 63, 67, 0.16);
+            color: #f87171;
+        }
+
+        .stat-card--success .stat-icon {
+            background: rgba(35, 165, 90, 0.16);
+            color: #4ade80;
+        }
+
+        .stat-card--info .stat-icon {
+            background: rgba(56, 189, 248, 0.15);
+            color: var(--m4-cyan);
+        }
+
+        /* Panels */
+        .m4-card {
+            background: var(--m4-bg-surface);
+            border: 1px solid var(--m4-border);
+            border-radius: var(--m4-radius-lg);
+            padding: 20px;
+            margin-bottom: 20px;
+            backdrop-filter: blur(16px);
+        }
+
+        .m4-card--danger {
+            border-color: rgba(242, 63, 67, 0.28);
+        }
+
+        .m4-card__head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+            flex-wrap: wrap;
+        }
+
+        .m4-card__title {
+            font-size: 15.5px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .m4-card__title svg {
+            width: 17px;
+            height: 17px;
+            color: var(--m4-danger);
+        }
+
+        .m4-card__title--neutral svg {
+            color: var(--m4-accent);
+        }
+
+        .m4-card__desc {
+            font-size: 12.5px;
+            color: var(--m4-text-secondary);
+            margin-top: 3px;
+        }
+
+        /* Quick Ban Grid */
+        .ban-form-grid {
+            display: grid;
+            grid-template-columns: 1.05fr 1.2fr 1.65fr auto;
+            gap: 10px;
+            align-items: end;
+        }
+
+        @media (max-width: 960px) {
+            .ban-form-grid {
+                grid-template-columns: 1fr 1fr;
+            }
+        }
+
+        @media (max-width: 580px) {
+            .ban-form-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .ban-form-grid .btn {
+            height: 40px;
+        }
+
+        .preset-row {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            flex-wrap: wrap;
+            margin-top: 12px;
+        }
+
+        .preset-label {
+            font-size: 12px;
+            color: var(--m4-text-muted);
+        }
+
+        .preset-chip {
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-family: inherit;
+            font-size: 11.5px;
+            font-weight: 600;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--m4-border-hover);
+            color: var(--m4-text-secondary);
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .preset-chip:hover {
+            background: rgba(242, 63, 67, 0.16);
+            border-color: rgba(242, 63, 67, 0.45);
+            color: #fecaca;
+        }
+
+        /* Toolbar & Filters */
+        .toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 14px;
+            flex-wrap: wrap;
+        }
+
+        .search-field {
+            flex: 1;
+            min-width: 240px;
+            position: relative;
+        }
+
+        .search-field svg {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 15px;
+            height: 15px;
+            color: var(--m4-text-muted);
+            pointer-events: none;
+        }
+
+        .search-field input {
+            padding-left: 36px;
+        }
+
+        .filter-group {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .filter-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 7px 12px;
+            border-radius: var(--m4-radius-sm);
+            border: 1px solid var(--m4-border);
+            background: rgba(255, 255, 255, 0.03);
+            color: var(--m4-text-secondary);
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .filter-btn:hover {
+            color: var(--m4-text-primary);
+            background: rgba(255, 255, 255, 0.07);
+        }
+
+        .filter-btn.is-active {
+            background: rgba(88, 101, 242, 0.2);
+            border-color: rgba(88, 101, 242, 0.55);
+            color: #fff;
+        }
+
+        .filter-btn.is-active-danger {
+            background: rgba(242, 63, 67, 0.2);
+            border-color: rgba(242, 63, 67, 0.55);
+            color: #fecaca;
+        }
+
+        .filter-count {
+            font-family: var(--m4-font-mono);
+            font-size: 11px;
+            opacity: 0.8;
+        }
+
+        /* Data Table */
+        .table-wrap {
+            width: 100%;
+            overflow-x: auto;
+            border-radius: 12px;
+            border: 1px solid var(--m4-border);
+            background: rgba(9, 11, 18, 0.65);
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 780px;
+        }
+
+        th {
+            text-align: left;
+            padding: 11px 15px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--m4-text-muted);
+            background: rgba(255, 255, 255, 0.025);
+            border-bottom: 1px solid var(--m4-border);
+        }
+
+        th:last-child,
+        td:last-child {
+            text-align: right;
+        }
+
+        td {
+            padding: 12px 15px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            vertical-align: middle;
+            font-size: 13px;
+        }
+
+        tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        tbody tr:hover td {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        tbody tr.row--banned td {
+            background: rgba(242, 63, 67, 0.05);
+        }
+
+        .table-empty {
+            text-align: center !important;
+            padding: 32px 16px;
+            color: var(--m4-text-muted);
+            font-size: 13px;
+        }
+
+        .user-cell {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+        }
+
+        .user-avatar {
+            width: 38px;
+            height: 38px;
+            min-width: 38px;
+            border-radius: 50%;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, #5865f2, #2b2d31);
+            font-weight: 700;
+            font-size: 14px;
+            color: #fff;
+            border: 1.5px solid rgba(255, 255, 255, 0.14);
+        }
+
+        .user-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .user-handle {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: 600;
+            font-size: 13.5px;
+        }
+
+        .user-sub {
+            font-size: 11.5px;
+            color: var(--m4-text-muted);
+            margin-top: 1px;
+        }
+
+        /* Badges */
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            white-space: nowrap;
+        }
+
+        .badge--banned {
+            background: var(--m4-danger-bg);
+            border: 1px solid rgba(242, 63, 67, 0.45);
+            color: #fca5a5;
+        }
+
+        .badge--active {
+            background: var(--m4-success-bg);
+            border: 1px solid rgba(35, 165, 90, 0.4);
+            color: #6ee7b7;
+        }
+
+        .badge--nitro {
+            background: rgba(235, 69, 158, 0.15);
+            border: 1px solid rgba(235, 69, 158, 0.42);
+            color: #f9a8d4;
+            font-family: var(--m4-font-mono);
+            font-size: 10px;
+            padding: 1px 6px;
+        }
+
+        .status-dot {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12.5px;
+            font-weight: 600;
+        }
+
+        .status-dot::before {
+            content: "";
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--m4-text-muted);
+        }
+
+        .status-dot--online {
+            color: #4ade80;
+        }
+
+        .status-dot--online::before {
+            background: #23a55a;
+            box-shadow: 0 0 8px rgba(35, 165, 90, 0.7);
+        }
+
+        .status-dot--offline {
+            color: var(--m4-text-secondary);
+        }
+
+        .status-dot--locked {
+            color: #f87171;
+        }
+
+        .status-dot--locked::before {
+            background: var(--m4-danger);
+        }
+
+        .reason-note {
+            max-width: 310px;
+            font-size: 12.5px;
+            color: #fecaca;
+            background: rgba(242, 63, 67, 0.09);
+            border: 1px solid rgba(242, 63, 67, 0.24);
+            padding: 6px 10px;
+            border-radius: var(--m4-radius-sm);
+            word-break: break-word;
+        }
+
+        .reason-time {
+            font-family: var(--m4-font-mono);
+            font-size: 10.5px;
+            color: var(--m4-text-secondary);
+            margin-top: 3px;
+        }
+
+        .reason-none {
+            font-size: 12px;
+            color: var(--m4-text-muted);
+        }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            background: rgba(5, 7, 13, 0.78);
+            backdrop-filter: blur(8px);
+        }
+
+        .modal-overlay.is-open {
+            display: flex;
+        }
+
+        .modal-box {
+            width: 100%;
+            max-width: 440px;
+            background: var(--m4-bg-elevated);
+            border: 1px solid var(--m4-border-hover);
+            border-radius: var(--m4-radius-lg);
+            padding: 20px 22px;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+        }
+
+        .modal-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 12px;
+        }
+
+        .modal-head h3 {
+            font-size: 16px;
+            font-weight: 700;
+        }
+
+        .modal-close {
+            background: transparent;
+            border: none;
+            color: var(--m4-text-secondary);
+            font-size: 20px;
+            cursor: pointer;
+            padding: 2px 6px;
+            border-radius: 6px;
+        }
+
+        .modal-close:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .modal-desc {
+            font-size: 13px;
+            color: var(--m4-text-secondary);
+            margin-bottom: 14px;
+        }
+
+        .modal-foot {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 16px;
+        }
+
+        /* Toast */
+        .toast-stack {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 20000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-width: 340px;
+            pointer-events: none;
+        }
+
+        .toast {
+            padding: 10px 14px;
+            border-radius: var(--m4-radius-md);
+            font-size: 12.5px;
+            font-weight: 600;
+            color: #fff;
+            background: #1b2032;
+            border: 1px solid var(--m4-border-hover);
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48);
+            opacity: 0;
+            transform: translateY(8px);
+            transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+
+        .toast.is-visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .toast--success {
+            background: #143d29;
+            border-color: rgba(35, 165, 90, 0.55);
+            color: #a7f3d0;
+        }
+
+        .toast--error {
+            background: #42171b;
+            border-color: rgba(242, 63, 67, 0.55);
+            color: #fecaca;
+        }
+    </style>
+</head>
+<body>
+
+    <header class="m4-topbar">
+        <div class="m4-topbar__inner">
+            <a href="/" class="m4-brand">
+                <img class="m4-brand__logo" src="https://files.catbox.moe/w6bjo8.png" alt="M4">
+                <div>
+                    <div class="m4-brand__title">
+                        <span>M4 Moderation</span>
+                        <span class="m4-brand__tag">BAN</span>
+                    </div>
+                    <div class="m4-brand__sub">Quản lý khóa tài khoản &amp; kiểm duyệt vi phạm</div>
+                </div>
+            </a>
+
+            <nav class="m4-nav">
+                <a href="/" class="m4-nav__link">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    <span>M4 Chat</span>
+                </a>
+                <a href="/nitro.html" class="m4-nav__link">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                    <span>Nitro</span>
+                </a>
+                <a href="/admin.html" class="m4-nav__link">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <span>Admin</span>
+                </a>
+                <a href="/ban.html" class="m4-nav__link is-active">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+                    <span>Ban</span>
+                </a>
+                <button type="button" id="btnLogout" class="m4-nav__link m4-nav__link--logout is-hidden">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    <span>Đăng xuất</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <!-- Admin Auth Gate -->
+    <section id="authView" class="auth-gate">
+        <div class="auth-card">
+            <div class="auth-card__head">
+                <img class="auth-card__logo" src="https://files.catbox.moe/w6bjo8.png" alt="M4">
+                <div>
+                    <h1 class="auth-card__title">Đăng nhập quản trị</h1>
+                    <p class="auth-card__desc">Xác thực quyền Admin để quản lý danh sách cấm.</p>
+                </div>
+            </div>
+
+            <form id="loginForm">
+                <div class="form-group">
+                    <label class="form-label" for="adminPassInput">Mật khẩu Admin</label>
+                    <input
+                        id="adminPassInput"
+                        type="password"
+                        class="m4-input m4-input--danger"
+                        placeholder="Nhập mật khẩu quản trị..."
+                        autocomplete="current-password"
+                        required
+                    >
+                </div>
+                <button type="submit" id="btnLogin" class="btn btn--danger btn--full">Xác thực truy cập</button>
+                <div id="loginError" class="auth-error"></div>
+            </form>
+        </div>
+    </section>
+
+    <!-- Main Dashboard -->
+    <main id="dashboardView" class="m4-container is-hidden">
+
+        <div class="stats-grid">
+            <div class="stat-card">
+                <div>
+                    <div class="stat-label">Tổng tài khoản</div>
+                    <div class="stat-val" id="statTotal">0</div>
+                </div>
+                <div class="stat-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                </div>
+            </div>
+
+            <div class="stat-card stat-card--danger">
+                <div>
+                    <div class="stat-label">Đang bị khóa</div>
+                    <div class="stat-val" id="statBanned">0</div>
+                </div>
+                <div class="stat-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+                </div>
+            </div>
+
+            <div class="stat-card stat-card--success">
+                <div>
+                    <div class="stat-label">Hoạt động hợp lệ</div>
+                    <div class="stat-val" id="statClean">0</div>
+                </div>
+                <div class="stat-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                </div>
+            </div>
+
+            <div class="stat-card stat-card--info">
+                <div>
+                    <div class="stat-label">Đang trực tuyến</div>
+                    <div class="stat-val" id="statOnline">0</div>
+                </div>
+                <div class="stat-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                </div>
+            </div>
+        </div>
+
+        <!-- Quick Ban Form -->
+        <section class="m4-card m4-card--danger">
+            <div class="m4-card__head">
+                <div>
+                    <h2 class="m4-card__title">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        <span>Khóa tài khoản vĩnh viễn</span>
+                    </h2>
+                    <p class="m4-card__desc">Ngắt kết nối socket ngay lập tức và chặn đăng nhập toàn hệ thống M4.</p>
+                </div>
+            </div>
+
+            <form id="quickBanForm" class="ban-form-grid">
+                <div>
+                    <label class="form-label" for="banUserInput">Username *</label>
+                    <input id="banUserInput" type="text" class="m4-input m4-input--danger" placeholder="vd: user123" list="userSuggestions" required>
+                    <datalist id="userSuggestions"></datalist>
+                </div>
+
+                <div>
+                    <label class="form-label" for="banCategorySelect">Nhóm vi phạm</label>
+                    <select id="banCategorySelect" class="m4-input m4-input--danger">
+                        <option value="Vi phạm điều khoản sử dụng M4 Chat">Vi phạm điều khoản chung</option>
+                        <option value="Spam tin nhắn / Quấy rối người dùng">Spam / Quấy rối</option>
+                        <option value="Phát tán nội dung nhạy cảm, phản cảm">Nội dung cấm / Phản cảm</option>
+                        <option value="Lừa đảo chiếm đoạt tài khoản hoặc giả mạo Admin">Lừa đảo / Giả mạo Admin</option>
+                        <option value="Khai thác lỗ hổng, phá hoại hoặc gian lận hệ thống">Gian lận / Phá hoại hệ thống</option>
+                        <option value="Ngôn từ thù ghét, xúc phạm nghiêm trọng">Ngôn từ thù ghét</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="form-label" for="banReasonInput">Lý do chi tiết (hiển thị cho user)</label>
+                    <input id="banReasonInput" type="text" class="m4-input m4-input--danger" maxlength="300" placeholder="Để trống sẽ lấy theo nhóm vi phạm...">
+                </div>
+
+                <button type="submit" id="btnQuickBan" class="btn btn--danger">Khóa tài khoản</button>
+            </form>
+
+            <div class="preset-row">
+                <span class="preset-label">Mẫu nhanh:</span>
+                <button type="button" class="preset-chip" data-preset="Spam tin nhắn rác, quảng cáo trái phép.">Spam quảng cáo</button>
+                <button type="button" class="preset-chip" data-preset="Đăng tải hình ảnh/video vi phạm quy định cộng đồng M4.">Nội dung nhạy cảm</button>
+                <button type="button" class="preset-chip" data-preset="Giả mạo quản trị viên M4 để lừa đảo người dùng.">Giả mạo Admin</button>
+                <button type="button" class="preset-chip" data-preset="Sử dụng công cụ gian lận, phá hoại máy chủ M4 Chat.">Phá hoại hệ thống</button>
+            </div>
+        </section>
+
+        <!-- Users Directory -->
+        <section class="m4-card">
+            <div class="m4-card__head">
+                <div>
+                    <h2 class="m4-card__title m4-card__title--neutral">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                        <span>Danh sách tài khoản</span>
+                    </h2>
+                    <p class="m4-card__desc">Theo dõi trạng thái hoạt động và lịch sử xử lý vi phạm theo thời gian thực.</p>
+                </div>
+
+                <button type="button" id="btnRefresh" class="btn btn--ghost btn--sm">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                    <span>Làm mới</span>
+                </button>
+            </div>
+
+            <div class="toolbar">
+                <div class="search-field">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input id="searchInput" type="text" class="m4-input" placeholder="Tìm username, tiểu sử hoặc lý do khóa...">
+                </div>
+
+                <div class="filter-group">
+                    <button type="button" class="filter-btn is-active" data-filter="all">
+                        <span>Tất cả</span>
+                        <span class="filter-count" id="countAll">0</span>
+                    </button>
+                    <button type="button" class="filter-btn" data-filter="banned">
+                        <span>Bị khóa</span>
+                        <span class="filter-count" id="countBanned">0</span>
+                    </button>
+                    <button type="button" class="filter-btn" data-filter="clean">
+                        <span>Hợp lệ</span>
+                        <span class="filter-count" id="countClean">0</span>
+                    </button>
+                    <button type="button" class="filter-btn" data-filter="online">
+                        <span>Online</span>
+                        <span class="filter-count" id="countOnline">0</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Tài khoản</th>
+                            <th>Trạng thái</th>
+                            <th>Lý do khóa</th>
+                            <th>Kết nối</th>
+                            <th>Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody id="usersTbody">
+                        <tr>
+                            <td colspan="5" class="table-empty">Đang tải danh sách tài khoản...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- Confirm Modal -->
+    <div id="confirmModal" class="modal-overlay">
+        <div class="modal-box">
+            <div class="modal-head">
+                <h3 id="modalTitle">Xác nhận thao tác</h3>
+                <button type="button" class="modal-close" id="btnModalClose" aria-label="Đóng">&times;</button>
+            </div>
+
+            <p id="modalDesc" class="modal-desc"></p>
+
+            <div id="modalReasonGroup" class="form-group">
+                <label class="form-label" for="modalReasonInput">Lý do vi phạm *</label>
+                <textarea id="modalReasonInput" rows="3" class="m4-input m4-input--danger" maxlength="300" placeholder="Nhập lý do khóa tài khoản..."></textarea>
+            </div>
+
+            <div class="modal-foot">
+                <button type="button" class="btn btn--ghost" id="btnModalCancel">Hủy</button>
+                <button type="button" id="btnModalConfirm" class="btn btn--danger">Xác nhận</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toastStack" class="toast-stack"></div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        "use strict";
+
+        const $ = id => document.getElementById(id);
+
+        const state = {
+            users: [],
+            filter: "all",
+            search: "",
+            pending: null,
+            socket: null
+        };
+
+        const els = {
+            authView: $("authView"),
+            dashboardView: $("dashboardView"),
+            btnLogout: $("btnLogout"),
+            loginForm: $("loginForm"),
+            adminPassInput: $("adminPassInput"),
+            btnLogin: $("btnLogin"),
+            loginError: $("loginError"),
+            statTotal: $("statTotal"),
+            statBanned: $("statBanned"),
+            statClean: $("statClean"),
+            statOnline: $("statOnline"),
+            quickBanForm: $("quickBanForm"),
+            banUserInput: $("banUserInput"),
+            banCategorySelect: $("banCategorySelect"),
+            banReasonInput: $("banReasonInput"),
+            btnQuickBan: $("btnQuickBan"),
+            userSuggestions: $("userSuggestions"),
+            searchInput: $("searchInput"),
+            btnRefresh: $("btnRefresh"),
+            usersTbody: $("usersTbody"),
+            countAll: $("countAll"),
+            countBanned: $("countBanned"),
+            countClean: $("countClean"),
+            countOnline: $("countOnline"),
+            confirmModal: $("confirmModal"),
+            modalTitle: $("modalTitle"),
+            modalDesc: $("modalDesc"),
+            modalReasonGroup: $("modalReasonGroup"),
+            modalReasonInput: $("modalReasonInput"),
+            btnModalConfirm: $("btnModalConfirm"),
+            toastStack: $("toastStack")
+        };
+
+        function esc(value) {
+            const div = document.createElement("div");
+            div.textContent = String(value ?? "");
+            return div.innerHTML;
+        }
+
+        function fmtDate(ts) {
+            const n = Number(ts);
+            if (!n || !Number.isFinite(n)) return "";
+            try {
+                return new Date(n).toLocaleString("vi-VN", {
+                    day: "2-digit",
+                    month: "2-digit",
+                    year: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit"
+                });
+            } catch {
+                return "";
+            }
+        }
+
+        function isAvatarUrl(val) {
+            const s = String(val || "").trim();
+            return s.startsWith("data:image/") || s.startsWith("https://") || s.startsWith("http://") || s.startsWith("/");
+        }
+
+        function toast(message, type = "info") {
+            if (!message) return;
+            const item = document.createElement("div");
+            item.className = `toast ${type !== "info" ? `toast--${type}` : ""}`.trim();
+            item.textContent = message;
+            els.toastStack.appendChild(item);
+
+            requestAnimationFrame(() => item.classList.add("is-visible"));
+            setTimeout(() => {
+                item.classList.remove("is-visible");
+                setTimeout(() => item.remove(), 220);
+            }, 3200);
+        }
+
+        async function api(url, options = {}) {
+            const res = await fetch(url, {
+                credentials: "include",
+                ...options
+            });
+
+            let data = {};
+            try {
+                data = await res.json();
+            } catch {
+                data = {};
+            }
+
+            if (!res.ok) {
+                throw new Error(data.message || data.error || `HTTP ${res.status}`);
+            }
+            return data;
+        }
+
+        function setAuthView(authenticated) {
+            els.authView.classList.toggle("is-hidden", authenticated);
+            els.dashboardView.classList.toggle("is-hidden", !authenticated);
+            els.btnLogout.classList.toggle("is-hidden", !authenticated);
+
+            if (authenticated) {
+                connectSocket();
+                fetchUsers();
+            } else {
+                setTimeout(() => els.adminPassInput?.focus(), 50);
+            }
+        }
+
+        async function verifySession() {
+            try {
+                const res = await api("/api/admin/me");
+                setAuthView(Boolean(res?.authenticated));
+            } catch {
+                setAuthView(false);
+            }
+        }
+
+        function syncMetrics() {
+            const total = state.users.length;
+            const banned = state.users.filter(u => u.banned).length;
+            const clean = total - banned;
+            const online = state.users.filter(u => u.online && !u.banned).length;
+
+            els.statTotal.textContent = total;
+            els.statBanned.textContent = banned;
+            els.statClean.textContent = clean;
+            els.statOnline.textContent = online;
+
+            els.countAll.textContent = total;
+            els.countBanned.textContent = banned;
+            els.countClean.textContent = clean;
+            els.countOnline.textContent = online;
+
+            els.userSuggestions.innerHTML = state.users
+                .map(u => `<option value="${esc(u.username)}">`)
+                .join("");
+        }
+
+        function renderUsers() {
+            const q = state.search.trim().toLowerCase();
+
+            const list = state.users.filter(u => {
+                if (state.filter === "banned" && !u.banned) return false;
+                if (state.filter === "clean" && u.banned) return false;
+                if (state.filter === "online" && (!u.online || u.banned)) return false;
+
+                if (!q) return true;
+                return (
+                    String(u.username || "").toLowerCase().includes(q) ||
+                    String(u.bio || "").toLowerCase().includes(q) ||
+                    String(u.banReason || "").toLowerCase().includes(q)
+                );
+            });
+
+            if (!list.length) {
+                els.usersTbody.innerHTML = `<tr><td colspan="5" class="table-empty">Không tìm thấy tài khoản phù hợp.</td></tr>`;
+                return;
+            }
+
+            els.usersTbody.innerHTML = list.map(u => {
+                const avatar = isAvatarUrl(u.avatar)
+                    ? `<img src="${esc(u.avatar)}" alt="${esc(u.username)}">`
+                    : esc((u.username || "?").charAt(0).toUpperCase());
+
+                const verifiedIcon = u.verified
+                    ? `<svg viewBox="0 0 24 24" width="15" height="15" aria-label="Đã xác minh"><circle cx="12" cy="12" r="10" fill="#1d9bf0"/><path d="M9.2 12.4l1.9 1.9 4.2-4.4" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+                    : "";
+
+                const nitroTag = u.nitroTier && u.nitroTier !== "none"
+                    ? `<span class="badge badge--nitro">${esc(u.nitroTier.toUpperCase())}</span>`
+                    : "";
+
+                const statusBadge = u.banned
+                    ? `<span class="badge badge--banned">BỊ KHÓA</span>`
+                    : `<span class="badge badge--active">HOẠT ĐỘNG</span>`;
+
+                const reasonCell = u.banned
+                    ? `<div class="reason-note">
+                        <div>${esc(u.banReason || "Vi phạm điều khoản sử dụng M4 Chat.")}</div>
+                        ${u.bannedAt ? `<div class="reason-time">${esc(fmtDate(u.bannedAt))}</div>` : ""}
+                       </div>`
+                    : `<span class="reason-none">—</span>`;
+
+                const connectionState = u.banned
+                    ? `<span class="status-dot status-dot--locked">Đã ngắt kết nối</span>`
+                    : u.online
+                        ? `<span class="status-dot status-dot--online">Online</span>`
+                        : `<span class="status-dot status-dot--offline">Offline</span>`;
+
+                const actionButton = u.banned
+                    ? `<button type="button" class="btn btn--sm btn--outline-success" data-action="unban" data-user="${esc(u.username)}">Gỡ khóa</button>`
+                    : `<button type="button" class="btn btn--sm btn--outline-danger" data-action="ban" data-user="${esc(u.username)}">Khóa tài khoản</button>`;
+
+                return `
+                    <tr class="${u.banned ? "row--banned" : ""}">
+                        <td>
+                            <div class="user-cell">
+                                <div class="user-avatar">${avatar}</div>
+                                <div>
+                                    <div class="user-handle">
+                                        <span>@${esc(u.username)}</span>
+                                        ${verifiedIcon}
+                                        ${nitroTag}
+                                    </div>
+                                    <div class="user-sub">${Number(u.postCount || 0)} bài viết · ${Number(u.friendCount || 0)} bạn bè</div>
+                                </div>
+                            </div>
+                        </td>
+                        <td>${statusBadge}</td>
+                        <td>${reasonCell}</td>
+                        <td>
+                            <div>${connectionState}</div>
+                            <div class="user-sub">Tham gia: ${esc(fmtDate(u.createdAt) || "—")}</div>
+                        </td>
+                        <td>${actionButton}</td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        async function fetchUsers() {
+            try {
+                const res = await api("/api/admin/users");
+                state.users = Array.isArray(res.users) ? res.users : [];
+                state.users.sort((a, b) => Number(b.banned) - Number(a.banned));
+                syncMetrics();
+                renderUsers();
+            } catch (err) {
+                toast(err.message || "Lỗi tải danh sách tài khoản.", "error");
+            }
+        }
+
+        async function submitBanChange(username, banned, reason = "") {
+            const res = await api(`/api/admin/users/${encodeURIComponent(username)}/ban`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ banned, reason })
+            });
+
+            if (res?.user) {
+                const idx = state.users.findIndex(
+                    u => String(u.username).toLowerCase() === String(res.user.username).toLowerCase()
+                );
+                if (idx >= 0) {
+                    state.users[idx] = { ...state.users[idx], ...res.user };
+                } else {
+                    await fetchUsers();
+                }
+                state.users.sort((a, b) => Number(b.banned) - Number(a.banned));
+                syncMetrics();
+                renderUsers();
+            }
+
+            toast(
+                res?.message || (banned ? `Đã khóa tài khoản @${username}.` : `Đã gỡ khóa @${username}.`),
+                banned ? "error" : "success"
+            );
+        }
+
+        function openModal({ username, banned, currentReason = "" }) {
+            state.pending = { username, banned };
+
+            if (banned) {
+                els.modalTitle.textContent = `Khóa tài khoản @${username}`;
+                els.modalDesc.innerHTML = `Tài khoản <strong>@${esc(username)}</strong> sẽ bị ngắt kết nối ngay lập tức và chặn đăng nhập vĩnh viễn khỏi M4 Chat.`;
+                els.modalReasonGroup.classList.remove("is-hidden");
+                els.modalReasonInput.value = currentReason || "Vi phạm điều khoản sử dụng M4 Chat.";
+                els.btnModalConfirm.textContent = "Xác nhận khóa";
+                els.btnModalConfirm.className = "btn btn--danger";
+            } else {
+                els.modalTitle.textContent = `Gỡ khóa @${username}`;
+                els.modalDesc.innerHTML = `Khôi phục quyền đăng nhập và hoạt động cho tài khoản <strong>@${esc(username)}</strong>?`;
+                els.modalReasonGroup.classList.add("is-hidden");
+                els.btnModalConfirm.textContent = "Xác nhận gỡ khóa";
+                els.btnModalConfirm.className = "btn btn--success";
+            }
+
+            els.confirmModal.classList.add("is-open");
+        }
+
+        function closeModal() {
+            els.confirmModal.classList.remove("is-open");
+            state.pending = null;
+        }
+
+        function connectSocket() {
+            if (state.socket || typeof io !== "function") return;
+
+            state.socket = io({ transports: ["websocket", "polling"], withCredentials: true });
+
+            state.socket.on("user_banned", data => {
+                if (!data?.username) return;
+                const idx = state.users.findIndex(
+                    u => String(u.username).toLowerCase() === String(data.username).toLowerCase()
+                );
+                if (idx >= 0) {
+                    state.users[idx].banned = Boolean(data.banned);
+                    state.users[idx].banReason = data.banReason || "";
+                    state.users[idx].bannedAt = Number(data.bannedAt) || 0;
+                    if (data.banned) state.users[idx].online = false;
+                    state.users.sort((a, b) => Number(b.banned) - Number(a.banned));
+                    syncMetrics();
+                    renderUsers();
+                }
+            });
+
+            state.socket.on("user_status", data => {
+                if (!data?.username) return;
+                const idx = state.users.findIndex(
+                    u => String(u.username).toLowerCase() === String(data.username).toLowerCase()
+                );
+                if (idx >= 0) {
+                    state.users[idx].online = Boolean(data.online);
+                    syncMetrics();
+                    renderUsers();
+                }
+            });
+        }
+
+        /* Events */
+        els.loginForm.addEventListener("submit", async e => {
+            e.preventDefault();
+            const password = els.adminPassInput.value;
+            if (!password) return;
+
+            els.btnLogin.disabled = true;
+            els.btnLogin.textContent = "Đang xác thực...";
+            els.loginError.textContent = "";
+
+            try {
+                await api("/api/admin/login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ password })
+                });
+                els.adminPassInput.value = "";
+                toast("Đăng nhập Admin thành công.", "success");
+                setAuthView(true);
+            } catch (err) {
+                els.loginError.textContent = err.message || "Mật khẩu không chính xác.";
+            } finally {
+                els.btnLogin.disabled = false;
+                els.btnLogin.textContent = "Xác thực truy cập";
+            }
+        });
+
+        els.btnLogout.addEventListener("click", async () => {
+            try {
+                await api("/api/admin/logout", { method: "POST" });
+            } catch {}
+            toast("Đã đăng xuất.", "info");
+            setAuthView(false);
+        });
+
+        els.quickBanForm.addEventListener("submit", async e => {
+            e.preventDefault();
+            const username = String(els.banUserInput.value || "").trim().replace(/^@+/, "");
+            if (!username) {
+                toast("Vui lòng nhập username.", "error");
+                return;
+            }
+
+            const detail = String(els.banReasonInput.value || "").trim();
+            const reason = detail || String(els.banCategorySelect.value || "").trim();
+
+            els.btnQuickBan.disabled = true;
+            els.btnQuickBan.textContent = "Đang xử lý...";
+
+            try {
+                await submitBanChange(username, true, reason);
+                els.banUserInput.value = "";
+                els.banReasonInput.value = "";
+            } catch (err) {
+                toast(err.message || "Không thể khóa tài khoản.", "error");
+            } finally {
+                els.btnQuickBan.disabled = false;
+                els.btnQuickBan.textContent = "Khóa tài khoản";
+            }
+        });
+
+        document.querySelectorAll("[data-preset]").forEach(chip => {
+            chip.addEventListener("click", () => {
+                els.banReasonInput.value = chip.dataset.preset || "";
+                els.banReasonInput.focus();
+            });
+        });
+
+        els.searchInput.addEventListener("input", e => {
+            state.search = e.target.value || "";
+            renderUsers();
+        });
+
+        els.btnRefresh.addEventListener("click", () => {
+            fetchUsers();
+            toast("Đã cập nhật dữ liệu.", "info");
+        });
+
+        document.querySelectorAll("[data-filter]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                state.filter = btn.dataset.filter || "all";
+                document.querySelectorAll("[data-filter]").forEach(el => {
+                    el.classList.remove("is-active", "is-active-danger");
+                });
+                btn.classList.add(state.filter === "banned" ? "is-active-danger" : "is-active");
+                renderUsers();
+            });
+        });
+
+        els.usersTbody.addEventListener("click", e => {
+            const btn = e.target.closest("[data-action]");
+            if (!btn) return;
+
+            const username = btn.dataset.user;
+            const action = btn.dataset.action;
+            const target = state.users.find(u => u.username === username);
+
+            openModal({
+                username,
+                banned: action === "ban",
+                currentReason: target?.banReason || ""
+            });
+        });
+
+        $("btnModalClose").addEventListener("click", closeModal);
+        $("btnModalCancel").addEventListener("click", closeModal);
+        els.confirmModal.addEventListener("click", e => {
+            if (e.target === els.confirmModal) closeModal();
+        });
+
+        document.addEventListener("keydown", e => {
+            if (e.key === "Escape" && els.confirmModal.classList.contains("is-open")) {
+                closeModal();
+            }
+        });
+
+        els.btnModalConfirm.addEventListener("click", async () => {
+            if (!state.pending) return;
+            const { username, banned } = state.pending;
+            const reason = String(els.modalReasonInput.value || "").trim();
+
+            els.btnModalConfirm.disabled = true;
+            els.btnModalConfirm.textContent = "Đang xử lý...";
+
+            try {
+                await submitBanChange(username, banned, reason);
+                closeModal();
+            } catch (err) {
+                toast(err.message || "Thao tác thất bại.", "error");
+            } finally {
+                els.btnModalConfirm.disabled = false;
+            }
+        });
+
+        verifySession();
+    </script>
+</body>
+</html>
