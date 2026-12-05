@@ -38,7 +38,7 @@
     -webkit-font-smoothing: antialiased;
   }
 
-  /* ================= ADMIN LOGIN GATE (GIỐNG TRANG ADMIN) ================= */
+  /* ================= ADMIN LOGIN GATE ================= */
   .auth-gate {
     min-height: 100vh;
     display: none;
@@ -187,7 +187,6 @@
     object-fit: cover;
   }
 
-  /* Lớp hào quang nền (z-index: 1) */
   .m4-avatar-wrap[data-frame]:not([data-frame="none"])::before {
     content: "";
     position: absolute;
@@ -199,7 +198,6 @@
     opacity: 0.95;
   }
 
-  /* Lớp khung trang trí SVG đè tràn viền giống Discord (z-index: 3) */
   .m4-avatar-deco {
     position: absolute;
     inset: -24%;
@@ -411,10 +409,23 @@
     border: 1px solid rgba(255, 115, 250, 0.35);
     color: var(--nitro-pink);
   }
+  .nitro-pill.max {
+    background: linear-gradient(135deg, rgba(255, 115, 250, 0.2), rgba(34, 211, 238, 0.2));
+    border-color: rgba(34, 211, 238, 0.55);
+    color: #fff;
+    box-shadow: 0 0 12px rgba(255, 115, 250, 0.25);
+  }
   .nitro-pill.free {
     background: rgba(255,255,255,0.04);
     border-color: var(--border);
     color: var(--muted);
+  }
+
+  .nitro-milestone {
+    margin-top: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--cyan);
   }
 
   .balance-box {
@@ -664,6 +675,7 @@
         <div id="mainAvatarPreview"></div>
         <div class="user-handle" id="userHandle">Loading...</div>
         <div class="nitro-pill free" id="nitroBadge">FREE TIER</div>
+        <div class="nitro-milestone" id="nitroMilestoneTag" style="display:none;"></div>
       </div>
 
       <div class="balance-box">
@@ -683,7 +695,7 @@
       <section class="card">
         <div class="tabs">
           <button class="tab-btn active" data-tab="gift">Cấp / Tặng Nitro</button>
-          <button class="tab-btn" data-tab="admin">Admin Cấp Số Dư &amp; Nitro</button>
+          <button class="tab-btn" id="adminTabBtn" data-tab="admin" style="display:none;">Admin Cấp Số Dư &amp; Nitro</button>
         </div>
 
         <!-- TAB 1: CẤP NITRO BẰNG SỐ DƯ -->
@@ -700,9 +712,9 @@
               <div class="tier-desc">Full 5 hiệu ứng hào quang Discord + upload file lớn.</div>
             </div>
             <div class="tier-card" data-tier="ultra">
-              <div class="tier-name">Nitro Ultra</div>
+              <div class="tier-name">Nitro Max (Ultra)</div>
               <div class="tier-price">149.000 đ / tháng</div>
-              <div class="tier-desc">Toàn bộ hiệu ứng đặc biệt + ưu tiên hiển thị bảng tin.</div>
+              <div class="tier-desc">Mốc 72 tháng Mắt Mèo + full hiệu ứng &amp; ưu tiên bảng tin.</div>
             </div>
           </div>
 
@@ -751,7 +763,7 @@
                 <option value="">-- Giữ nguyên --</option>
                 <option value="basic">Nitro Basic</option>
                 <option value="boost" selected>Nitro Boost</option>
-                <option value="ultra">Nitro Ultra</option>
+                <option value="ultra">Nitro Max / Ultra (72 Tháng)</option>
                 <option value="none">Thu hồi Nitro (Free)</option>
               </select>
             </div>
@@ -867,12 +879,37 @@ function esc(str) {
     .replace(/"/g, "&quot;");
 }
 
+function getNitroMilestoneInfo(w) {
+  const tier = String(w.nitroTier || "none").toLowerCase();
+  if (tier === "none") return null;
+
+  const rawMonths = Number(w.nitroMonths);
+  const months = Number.isFinite(rawMonths) && rawMonths > 0
+    ? rawMonths
+    : (tier === "ultra" ? 72 : 1);
+
+  if (months >= 72 || tier === "ultra") {
+    return { months: Math.max(months, 72), badge: "🐱 Mắt Mèo (Max)", isMax: true };
+  }
+  if (months >= 36) return { months, badge: "🔥 Hỏa Ngọc", isMax: false };
+  if (months >= 24) return { months, badge: "💎 Kim Cương", isMax: false };
+  if (months >= 12) return { months, badge: "🟢 Ngọc Lục Bảo", isMax: false };
+  if (months >= 6) return { months, badge: "🔴 Hồng Ngọc", isMax: false };
+  if (months >= 3) return { months, badge: "🟡 Vàng", isMax: false };
+  return { months, badge: "⚪ Bạc", isMax: false };
+}
+
 function renderAvatarHTML(user, size = 76, overrideFrame = null) {
   const frame = overrideFrame !== null ? overrideFrame : (user.avatarFrame || "none");
-  const isImage = typeof user.avatar === "string" && user.avatar.startsWith("data:image/");
+  const av = typeof user.avatar === "string" ? user.avatar.trim() : "";
+  const isImage = av.startsWith("data:image/") ||
+    av.startsWith("http://") ||
+    av.startsWith("https://") ||
+    av.startsWith("/");
+  const initial = esc((user.username || "?").charAt(0).toUpperCase());
   const core = isImage
-    ? `<img src="${user.avatar}" alt="${esc(user.username)}">`
-    : esc((user.username || "?").charAt(0).toUpperCase());
+    ? `<img src="${esc(av)}" alt="${esc(user.username)}" onerror="this.parentElement.textContent='${initial}'">`
+    : initial;
 
   return `
     <div class="m4-avatar-wrap" data-frame="${esc(frame)}" style="--av-size:${size}px">
@@ -887,7 +924,26 @@ let selectedTier = "boost";
 let isAdminSession = false;
 let adminUsersCache = [];
 
+function updateAdminVisibility(flag) {
+  isAdminSession = Boolean(flag);
+  const adminTabBtn = document.getElementById("adminTabBtn");
+  const logoutBtn = document.getElementById("btnAdminLogout");
+
+  if (adminTabBtn) {
+    adminTabBtn.style.display = isAdminSession ? "inline-block" : "none";
+  }
+  if (logoutBtn) {
+    logoutBtn.style.display = isAdminSession ? "inline-block" : "none";
+  }
+  if (!isAdminSession && document.getElementById("tab-admin").style.display === "block") {
+    switchTab("gift");
+  }
+}
+
 function switchTab(tabName) {
+  if (tabName === "admin" && !isAdminSession) {
+    tabName = "gift";
+  }
   document.querySelectorAll(".tab-btn").forEach(b => {
     b.classList.toggle("active", b.dataset.tab === tabName);
   });
@@ -935,7 +991,7 @@ document.getElementById("adminLoginForm").onsubmit = async (e) => {
       errEl.textContent = data.message || "Mật khẩu quản trị không chính xác.";
       return;
     }
-    isAdminSession = true;
+    updateAdminVisibility(true);
     await initPage();
   } catch {
     errEl.textContent = "Không kết nối được tới máy chủ.";
@@ -950,7 +1006,7 @@ document.getElementById("btnAdminLogout").onclick = async () => {
   try {
     await fetch("/api/admin/logout", { method: "POST", credentials: "include" });
   } catch {}
-  isAdminSession = false;
+  updateAdminVisibility(false);
   walletState = null;
   gatePassInput.value = "";
   showLoginGate();
@@ -959,13 +1015,18 @@ document.getElementById("btnAdminLogout").onclick = async () => {
 async function loadAdminUsers() {
   try {
     const res = await fetch("/api/admin/users", { credentials: "include" });
-    if (!res.ok) return false;
+    if (!res.ok) {
+      updateAdminVisibility(false);
+      return false;
+    }
     const data = await res.json();
-    if (!data.ok) return false;
+    if (!data.ok) {
+      updateAdminVisibility(false);
+      return false;
+    }
 
-    isAdminSession = true;
+    updateAdminVisibility(true);
     adminUsersCache = data.users || [];
-    document.getElementById("btnAdminLogout").style.display = "inline-block";
 
     const dl = document.getElementById("usersDatalist");
     dl.innerHTML = adminUsersCache
@@ -974,6 +1035,7 @@ async function loadAdminUsers() {
 
     return true;
   } catch {
+    updateAdminVisibility(false);
     return false;
   }
 }
@@ -988,6 +1050,9 @@ async function initPage() {
       if (data.ok && data.wallet) {
         walletState = data.wallet;
         userLoaded = true;
+        if (typeof data.isAdmin === "boolean" || typeof data.wallet.isAdmin === "boolean") {
+          updateAdminVisibility(Boolean(data.isAdmin ?? data.wallet.isAdmin));
+        }
         showAppShell();
         renderWallet(data.wallet, data.transactions || []);
       }
@@ -1004,6 +1069,7 @@ async function initPage() {
       avatar: "",
       balance: 0,
       nitroTier: "boost",
+      nitroMonths: 1,
       nitroExpiresAt: 0,
       avatarFrame: "discord_nitro"
     };
@@ -1012,6 +1078,7 @@ async function initPage() {
       avatar: firstUser.avatar || "",
       balance: Number(firstUser.balance) || 0,
       nitroTier: firstUser.nitroTier || "none",
+      nitroMonths: Number(firstUser.nitroMonths) || (firstUser.nitroTier === "ultra" ? 72 : 0),
       nitroExpiresAt: Number(firstUser.nitroExpiresAt) || 0,
       avatarFrame: firstUser.avatarFrame && firstUser.avatarFrame !== "none"
         ? firstUser.avatarFrame
@@ -1023,6 +1090,7 @@ async function initPage() {
   }
 
   if (!userLoaded && !adminOk) {
+    updateAdminVisibility(false);
     showLoginGate();
   }
 }
@@ -1034,6 +1102,9 @@ async function loadWallet() {
       const data = await res.json();
       if (data.ok) {
         walletState = data.wallet;
+        if (typeof data.isAdmin === "boolean" || typeof data.wallet.isAdmin === "boolean") {
+          updateAdminVisibility(Boolean(data.isAdmin ?? data.wallet.isAdmin));
+        }
         renderWallet(data.wallet, data.transactions || []);
         return;
       }
@@ -1050,6 +1121,7 @@ async function loadWallet() {
         avatar: found.avatar || "",
         balance: Number(found.balance) || 0,
         nitroTier: found.nitroTier || "none",
+        nitroMonths: Number(found.nitroMonths) || (found.nitroTier === "ultra" ? 72 : 0),
         nitroExpiresAt: Number(found.nitroExpiresAt) || 0,
         avatarFrame: found.avatarFrame || "discord_nitro"
       };
@@ -1068,6 +1140,7 @@ document.getElementById("adminTargetInput").addEventListener("input", (e) => {
       avatar: found.avatar || "",
       balance: Number(found.balance) || 0,
       nitroTier: found.nitroTier || "none",
+      nitroMonths: Number(found.nitroMonths) || (found.nitroTier === "ultra" ? 72 : 0),
       nitroExpiresAt: Number(found.nitroExpiresAt) || 0,
       avatarFrame: found.avatarFrame && found.avatarFrame !== "none"
         ? found.avatarFrame
@@ -1084,17 +1157,27 @@ function renderWallet(w, txs) {
     Number(w.balance || 0).toLocaleString("vi-VN") + " đ";
 
   const badge = document.getElementById("nitroBadge");
+  const milestoneTag = document.getElementById("nitroMilestoneTag");
   const expiresTag = document.getElementById("expiresTag");
+  const milestone = getNitroMilestoneInfo(w);
 
-  if (w.nitroTier && w.nitroTier !== "none") {
-    badge.className = "nitro-pill";
-    badge.textContent = "NITRO " + w.nitroTier.toUpperCase();
+  if (w.nitroTier && w.nitroTier !== "none" && milestone) {
+    badge.className = milestone.isMax ? "nitro-pill max" : "nitro-pill";
+    badge.textContent = milestone.isMax
+      ? "NITRO MAX • " + milestone.badge.toUpperCase()
+      : "NITRO " + w.nitroTier.toUpperCase();
+
+    milestoneTag.style.display = "block";
+    milestoneTag.textContent = `${milestone.badge} • Mốc ${milestone.months} tháng`;
+
     expiresTag.textContent = w.nitroExpiresAt > 0
       ? "HSD: " + new Date(w.nitroExpiresAt).toLocaleDateString("vi-VN")
       : "VĨNH VIỄN";
   } else {
     badge.className = "nitro-pill free";
     badge.textContent = "FREE TIER";
+    milestoneTag.style.display = "none";
+    milestoneTag.textContent = "";
     expiresTag.textContent = "";
   }
 
@@ -1112,7 +1195,6 @@ function renderWallet(w, txs) {
       const frame = btn.dataset.frameId;
       const msgEl = document.getElementById("frameMsg");
 
-      // Cập nhật xem trước ngay lập tức
       walletState = { ...w, avatarFrame: frame };
       document.getElementById("mainAvatarPreview").innerHTML = renderAvatarHTML(walletState, 84, frame);
       grid.querySelectorAll(".frame-item").forEach(el => {
@@ -1255,7 +1337,7 @@ document.getElementById("btnAdminGrant").onclick = async () => {
       msgEl.textContent = loginData.message || "Sai mật khẩu Admin.";
       return;
     }
-    isAdminSession = true;
+    updateAdminVisibility(true);
   }
 
   const res = await fetch(`/api/admin/users/${encodeURIComponent(targetUser)}/grant`, {
@@ -1271,14 +1353,16 @@ document.getElementById("btnAdminGrant").onclick = async () => {
     return;
   }
 
+  const updatedMonths = Number(data.user.nitroMonths) || (data.user.nitroTier === "ultra" ? 72 : 0);
   msgEl.className = "status-msg ok";
-  msgEl.textContent = `Đã cấp cho @${data.user.username} — Số dư: ${data.user.balance.toLocaleString("vi-VN")}đ | Nitro: ${data.user.nitroTier.toUpperCase()}`;
+  msgEl.textContent = `Đã cấp cho @${data.user.username} — Số dư: ${data.user.balance.toLocaleString("vi-VN")}đ | Nitro: ${data.user.nitroTier.toUpperCase()} (${updatedMonths} tháng)`;
 
   walletState = {
     ...walletState,
     username: data.user.username,
     balance: data.user.balance,
     nitroTier: data.user.nitroTier,
+    nitroMonths: updatedMonths,
     nitroExpiresAt: data.user.nitroExpiresAt,
     avatarFrame: data.user.avatarFrame
   };
