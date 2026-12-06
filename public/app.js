@@ -868,82 +868,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 line-height: 1 !important;
             }
             /* =====================================================
-               M4 NITRO BADGES, AVATAR FRAMES & POST HIGHLIGHT
-            ===================================================== */
-            .m4-nitro-badge {
-                display: inline-flex;
-                align-items: center;
-                gap: 3px;
-                padding: 1px 6px;
-                margin-left: 5px;
-                border-radius: 999px;
-                font-size: 10.5px;
-                font-weight: 700;
-                line-height: 1.35;
-                vertical-align: middle;
-                white-space: nowrap;
-            }
-            .m4-nitro-basic {
-                background: linear-gradient(135deg, rgba(56, 189, 248, 0.22), rgba(99, 102, 241, 0.28));
-                border: 1px solid rgba(56, 189, 248, 0.55);
-                color: #7dd3fc;
-            }
-            .m4-nitro-boost {
-                background: linear-gradient(135deg, rgba(236, 72, 153, 0.25), rgba(168, 85, 247, 0.32));
-                border: 1px solid rgba(236, 72, 153, 0.65);
-                color: #f472b6;
-            }
-            .m4-nitro-ultra {
-                background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(239, 68, 68, 0.28), rgba(168, 85, 247, 0.3));
-                border: 1px solid rgba(251, 191, 36, 0.75);
-                color: #fde68a;
-            }
-            .m4-nitro-name-basic {
-                background: linear-gradient(90deg, #38bdf8, #818cf8);
-                -webkit-background-clip: text;
-                -webkit-text-fill-color: transparent;
-                font-weight: 700;
-            }
-            .m4-nitro-name-boost {
-                background: linear-gradient(90deg, #f472b6, #c084fc, #60a5fa);
-                -webkit-background-clip: text;
-                -webkit-text-fill-color: transparent;
-                font-weight: 700;
-            }
-            .m4-nitro-name-ultra {
-                background: linear-gradient(90deg, #fde047, #fb923c, #f472b6, #a78bfa);
-                -webkit-background-clip: text;
-                -webkit-text-fill-color: transparent;
-                font-weight: 800;
-            }
-            .social-post-card.m4-post-nitro-basic {
-                border: 1px solid rgba(56, 189, 248, 0.42) !important;
-                box-shadow: 0 6px 24px rgba(56, 189, 248, 0.12) !important;
-            }
-            .social-post-card.m4-post-nitro-boost {
-                border: 1px solid rgba(236, 72, 153, 0.48) !important;
-                box-shadow: 0 8px 28px rgba(236, 72, 153, 0.15) !important;
-            }
-            .social-post-card.m4-post-nitro-ultra {
-                border: 1px solid rgba(251, 191, 36, 0.55) !important;
-                box-shadow: 0 10px 32px rgba(245, 158, 11, 0.18) !important;
-            }
-            .m4-frame-discord_nitro {
-                box-shadow: 0 0 0 2.5px #ec4899, 0 0 12px rgba(236, 72, 153, 0.65) !important;
-            }
-            .m4-frame-cyber_pulse {
-                box-shadow: 0 0 0 2.5px #06b6d4, 0 0 12px rgba(6, 182, 212, 0.7) !important;
-            }
-            .m4-frame-solar_flare {
-                box-shadow: 0 0 0 2.5px #f59e0b, 0 0 12px rgba(245, 158, 11, 0.7) !important;
-            }
-            .m4-frame-matrix_orbit {
-                box-shadow: 0 0 0 2.5px #22c55e, 0 0 12px rgba(34, 197, 94, 0.7) !important;
-            }
-            .m4-frame-void_lightning {
-                box-shadow: 0 0 0 2.5px #a855f7, 0 0 14px rgba(168, 85, 247, 0.75) !important;
-            }
-            /* =====================================================
                M4 VOICE CALL UI & HEADER BUTTON
             ===================================================== */
             .m4-voice-call-btn {
@@ -1228,15 +1152,112 @@ document.addEventListener("DOMContentLoaded", () => {
     ensureVoiceCallUI();
 
     /* =====================================================
-       VERIFIED BADGE (TÍCH XANH) HELPERS
+       VERIFIED & CUSTOM BADGES (TÍCH XANH + 9 HUY HIỆU)
     ===================================================== */
 
+    
+const M4_BADGE_CATALOG = [
+    {
+        id: "verified",
+        label: "Tích xanh",
+        desc: "Tài khoản đã xác minh chính chủ",
+        svg: `<svg class="m4-badge-icon" viewBox="0 0 24 24" width="16" height="16" aria-label="Tích xanh" title="Tài khoản đã xác minh"><path fill="#1877F2" d="M22.5 12.5c0-1.58-.875-2.95-2.148-3.6.154-.435.238-.905.238-1.4 0-2.21-1.71-3.998-3.818-3.998-.47 0-.92.084-1.336.25C14.818 2.415 13.51 1.5 12 1.5s-2.816.917-3.437 2.25c-.415-.165-.866-.25-1.336-.25-2.11 0-3.818 1.79-3.818 4 0 .494.083.964.237 1.4-1.272.65-2.147 2.018-2.147 3.6 0 1.495.782 2.798 1.942 3.486-.02.17-.032.34-.032.514 0 2.21 1.708 4 3.818 4 .47 0 .92-.086 1.335-.25.62 1.334 1.926 2.25 3.437 2.25 1.512 0 2.818-.916 3.437-2.25.415.163.865.248 1.336.248 2.11 0 3.818-1.79 3.818-4 0-.174-.012-.344-.033-.513 1.158-.687 1.943-1.99 1.943-3.484z"/><path fill="#ffffff" d="M10.4 15.8l-3.1-3.1a.9.9 0 0 1 1.27-1.27l2.38 2.38 4.88-5.38a.9.9 0 1 1 1.33 1.21l-5.5 6.06a.9.9 0 0 1-1.26 0z"/></svg>`
+    },
+    {
+        id: "ceo",
+        label: "CEO",
+        desc: "Huy hiệu CEO đỏ pixel",
+        svg: `<svg class="m4-badge-icon" viewBox="0 0 48 24" width="30" height="15" aria-label="CEO" title="CEO"><path fill="#b71c1c" d="M4 2h40v2h2v16h-2v2H4v-2H2V4h2V2z"/><path fill="#ff1e27" d="M4 1h40v2h2v15h-2v2H4v-2H2V3h2V1z"/><path fill="#ff5252" d="M5 2h38v2H5z"/><path fill="#ffffff" d="M8 6h8v2h-6v7h6v2H8V6zm11 0h8v2h-6v2.5h5v2h-5V15h6v2h-8V6zm11 0h8v11h-8V6zm2 2v7h4V8h-4z"/></svg>`
+    },
+    {
+        id: "scam",
+        label: "SCAM",
+        desc: "Con dấu cảnh báo SCAM",
+        svg: `<svg class="m4-badge-icon" viewBox="0 0 52 28" width="31" height="17" aria-label="SCAM" title="Cảnh báo SCAM"><g transform="rotate(-6 26 14)"><rect x="2" y="3" width="48" height="22" rx="2.5" fill="rgba(255,23,38,0.12)" stroke="#ff1726" stroke-width="2.2"/><rect x="4.5" y="5.5" width="43" height="17" rx="1.2" fill="none" stroke="#ff1726" stroke-width="0.8" stroke-dasharray="3 1.5"/><text x="26" y="18.5" text-anchor="middle" fill="#ff1726" font-family="Impact, Arial Black, sans-serif" font-weight="900" font-size="13" letter-spacing="1.2">SCAM</text><circle cx="9" cy="7" r="0.8" fill="#0d1117"/><circle cx="42" cy="20" r="0.9" fill="#0d1117"/><circle cx="29" cy="6" r="0.7" fill="#0d1117"/></g></svg>`
+    },
+    {
+        id: "ff",
+        label: "Free Fire",
+        desc: "Huy hiệu lục giác Free Fire vàng đen",
+        svg: `<svg class="m4-badge-icon" viewBox="0 0 36 40" width="16" height="18" aria-label="Free Fire" title="Free Fire"><defs><linearGradient id="m4_ff_gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ffe082"/><stop offset="50%" stop-color="#f5b942"/><stop offset="100%" stop-color="#b27a18"/></linearGradient></defs><polygon points="18,1.5 33.5,10.5 33.5,29.5 18,38.5 2.5,29.5 2.5,10.5" fill="#121316" stroke="url(#m4_ff_gold)" stroke-width="2.6"/><polygon points="18,4.8 30.5,12 30.5,28 18,35.2 5.5,28 5.5,12" fill="none" stroke="#6b4e16" stroke-width="0.8"/><path fill="url(#m4_ff_gold)" d="M13.5 10h12.5l-1.5 4.2h-6.8l-1.1 3.3h6.2l-1.4 4h-6.1L13.1 29H8.8l4.7-19z"/><path fill="#ffd54f" d="M11 11.5h1.5l-1.2 4.5H9.8zm-1.4 6h1.5l-1.1 4H8.5z"/></svg>`
+    },
+    {
+        id: "v_badge",
+        label: "V-Badge",
+        desc: "Huy hiệu Đối tác V-Badge đỏ vàng",
+        svg: `<svg class="m4-badge-icon" viewBox="0 0 46 40" width="20" height="17" aria-label="V-Badge" title="Đối tác V-Badge"><defs><linearGradient id="m4_vb_red" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ff3d2e"/><stop offset="100%" stop-color="#9e0b0f"/></linearGradient><linearGradient id="m4_vb_gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fff176"/><stop offset="50%" stop-color="#fbc02d"/><stop offset="100%" stop-color="#c67c00"/></linearGradient></defs><path fill="url(#m4_vb_gold)" d="M9 10c-4 3-5.5 9-3.5 15 1.8 5 6.5 8.5 12 9.5l1-2.5c-4.2-1-7.8-3.8-9.2-7.8-1.4-4-.4-8.5 2.5-11.2L9 10zm28 0c4 3 5.5 9 3.5 15-1.8 5-6.5 8.5-12 9.5l-1-2.5c4.2-1 7.8-3.8 9.2-7.8 1.4-4 .4-8.5-2.5-11.2L37 10z"/><polygon points="23,4 35,11 35,25 23,34 11,25 11,11" fill="url(#m4_vb_red)" stroke="url(#m4_vb_gold)" stroke-width="2.2"/><path fill="url(#m4_vb_gold)" d="M16.5 11.5h4.2l2.3 9.2 2.3-9.2h4.2l-4.5 15h-4l-4.5-15z"/></svg>`
+    },
+    {
+        id: "cr7",
+        label: "CR7",
+        desc: "Huy hiệu vương miện CR7 vàng kim",
+        svg: `<svg class="m4-badge-icon" viewBox="0 0 48 44" width="20" height="18" aria-label="CR7" title="CR7"><defs><linearGradient id="m4_cr7_g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ffe57f"/><stop offset="50%" stop-color="#e6a82e"/><stop offset="100%" stop-color="#9e6412"/></linearGradient></defs><path fill="url(#m4_cr7_g)" d="M9 17L6 7l10 6 8-10 8 10 10-6-3 10H9z"/><rect x="6" y="17" width="36" height="18" rx="4" fill="#2c1b08" stroke="url(#m4_cr7_g)" stroke-width="2.4"/><polygon points="24,39 16,35 32,35" fill="url(#m4_cr7_g)"/><text x="24" y="30.5" text-anchor="middle" fill="url(#m4_cr7_g)" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-size="13" letter-spacing="0.5">CR7</text></svg>`
+    },
+    {
+        id: "csharp",
+        label: "C#",
+        desc: "Huy hiệu lập trình C# tím",
+        svg: `<svg class="m4-badge-icon" viewBox="0 0 44 48" width="16" height="18" aria-label="C#" title="C# Developer"><polygon points="22,2 41,13 41,35 22,46 3,35 3,13" fill="#68217a"/><polygon points="22,2 41,13 22,24 3,13" fill="#9b4f96"/><polygon points="41,13 41,35 22,46 22,24" fill="#390091" opacity="0.55"/><path fill="#ffffff" d="M22 12c-6.6 0-12 5.4-12 12s5.4 12 12 12c4.4 0 8.2-2.4 10.3-5.9l-5.2-3c-1 1.7-2.9 2.9-5.1 2.9-3.3 0-6-2.7-6-6s2.7-6 6-6c2.2 0 4.1 1.2 5.1 2.9l5.2-3C30.2 14.4 26.4 12 22 12z"/><path fill="#ffffff" d="M31 19h1.6v2.2h1.8V19H36v2.2h1.5v1.5H36v2.4h1.5v1.5H36V29h-1.6v-2.4h-1.8V29H31v-2.4h-1.5v-1.5H31v-2.4h-1.5v-1.5H31V19zm1.6 3.7v2.4h1.8v-2.4h-1.8z"/></svg>`
+    },
+    {
+        id: "paypal",
+        label: "PayPal",
+        desc: "Huy hiệu thanh toán PayPal",
+        svg: `<svg class="m4-badge-icon" viewBox="0 0 44 48" width="16" height="17" aria-label="PayPal" title="PayPal"><path fill="#003087" d="M34.5 11.2c-.8-4.7-4.9-7.2-11.2-7.2H11.5c-.9 0-1.7.7-1.9 1.6L4.5 38.2c-.1.7.4 1.3 1.1 1.3h8.2l2.1-13.1-.1.4c.2-.9 1-1.6 1.9-1.6h3.9c7.7 0 13.7-3.1 15.5-12.1.1-.4.1-.7.2-1.1-.4-.3-.8-.6-2.8-.8z"/><path fill="#0079c1" d="M37.3 12c-.2 1.1-.4 2.3-.8 3.6-1.9 7.8-7.4 10.6-14.8 10.6h-3.7c-.9 0-1.7.7-1.8 1.6l-2.4 15.2c-.1.6.4 1.2 1 1.2h7c.8 0 1.5-.6 1.6-1.4l.1-.4 1.3-8.2.1-.5c.1-.8.8-1.4 1.6-1.4h1c6.6 0 11.8-2.7 13.3-10.5.6-3.2.3-5.9-1.5-7.8-.5-.5-1.2-.9-2-1.2z"/><path fill="#001c64" d="M35.3 11.4c-.5-.2-1-.3-1.6-.4-.6-.1-1.2-.2-1.9-.2h-9.7c-.8 0-1.5.6-1.6 1.4l-2.1 13-.1.4c.2-.9 1-1.6 1.9-1.6h3.9c7.7 0 13.7-3.1 15.5-12.1.1-.4.1-.7.2-1.1-.9-.5-2.1-.9-4.5-1.4z"/></svg>`
+    },
+    {
+        id: "tiktok",
+        label: "TikTok",
+        desc: "Huy hiệu TikTok",
+        svg: `<svg class="m4-badge-icon" viewBox="0 0 44 44" width="16" height="16" aria-label="TikTok" title="TikTok"><rect x="2" y="2" width="40" height="40" rx="10" fill="#050505" stroke="#26262b" stroke-width="1.5"/><path fill="#25f4ee" d="M25.5 10h3.7c.3 2.5 1.8 4.4 4.3 4.8v3.7c-1.7.1-3.3-.4-4.6-1.2v8.2c0 4.6-3.7 8.3-8.3 8.3-4.6 0-8.3-3.7-8.3-8.3s3.7-8.3 8.3-8.3c.4 0 .8 0 1.2.1v3.9c-.4-.1-.8-.2-1.2-.2-2.4 0-4.4 2-4.4 4.4s2 4.4 4.4 4.4 4.4-2 4.4-4.4V10h.5z" transform="translate(-1.3 -1.1)"/><path fill="#fe2c55" d="M25.5 10h3.7c.3 2.5 1.8 4.4 4.3 4.8v3.7c-1.7.1-3.3-.4-4.6-1.2v8.2c0 4.6-3.7 8.3-8.3 8.3-4.6 0-8.3-3.7-8.3-8.3s3.7-8.3 8.3-8.3c.4 0 .8 0 1.2.1v3.9c-.4-.1-.8-.2-1.2-.2-2.4 0-4.4 2-4.4 4.4s2 4.4 4.4 4.4 4.4-2 4.4-4.4V10h.5z" transform="translate(1.3 1.1)"/><path fill="#ffffff" d="M25.5 10h3.7c.3 2.5 1.8 4.4 4.3 4.8v3.7c-1.7.1-3.3-.4-4.6-1.2v8.2c0 4.6-3.7 8.3-8.3 8.3-4.6 0-8.3-3.7-8.3-8.3s3.7-8.3 8.3-8.3c.4 0 .8 0 1.2.1v3.9c-.4-.1-.8-.2-1.2-.2-2.4 0-4.4 2-4.4 4.4s2 4.4 4.4 4.4 4.4-2 4.4-4.4V10h.5z"/></svg>`
+    },
+    {
+        id: "vip",
+        label: "VIP",
+        desc: "Huy hiệu chữ VIP vàng ánh kim",
+        svg: `<svg class="m4-badge-icon" viewBox="0 0 46 20" width="28" height="13" aria-label="VIP" title="VIP"><defs><linearGradient id="m4_vip_gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fff099"/><stop offset="45%" stop-color="#f5c042"/><stop offset="100%" stop-color="#b87b14"/></linearGradient></defs><text x="23" y="16" text-anchor="middle" fill="url(#m4_vip_gold)" font-family="Arial Black, Impact, sans-serif" font-weight="900" font-style="italic" font-size="17" letter-spacing="1.5">VIP</text></svg>`
+    }
+];
+
+
+    const M4_BADGE_MAP = new Map(M4_BADGE_CATALOG.map(b => [b.id, b]));
     const verifiedUsersMap = new Map();
+    const userBadgesMap = new Map();
+
+    function normalizeBadgesArray(rawBadges, verifiedFlag = undefined) {
+        const set = new Set();
+        if (Array.isArray(rawBadges)) {
+            for (const id of rawBadges) {
+                const k = String(id || "").trim().toLowerCase();
+                if (M4_BADGE_MAP.has(k)) set.add(k);
+            }
+        }
+        if (verifiedFlag === true) {
+            set.add("verified");
+        }
+        return M4_BADGE_CATALOG.map(b => b.id).filter(id => set.has(id));
+    }
+
+    function setUserBadgesState(username, badges, verifiedFlag = undefined) {
+        const key = normalize(username);
+        if (!key) return;
+        const normalized = normalizeBadgesArray(badges, verifiedFlag);
+        userBadgesMap.set(key, normalized);
+        verifiedUsersMap.set(key, normalized.includes("verified"));
+    }
 
     function setUserVerifiedState(username, verified) {
         const key = normalize(username);
         if (!key || typeof verified !== "boolean") return;
         verifiedUsersMap.set(key, verified);
+        const existing = userBadgesMap.get(key) || [];
+        const set = new Set(existing);
+        if (verified) {
+            set.add("verified");
+        } else {
+            set.delete("verified");
+        }
+        userBadgesMap.set(key, M4_BADGE_CATALOG.map(b => b.id).filter(id => set.has(id)));
     }
 
     function isUserVerified(username, explicitFlag = undefined) {
@@ -1248,78 +1269,41 @@ document.addEventListener("DOMContentLoaded", () => {
         return key ? Boolean(verifiedUsersMap.get(key)) : false;
     }
 
-    function getVerifiedBadgeHTML(username, explicitFlag = undefined) {
-        if (!isUserVerified(username, explicitFlag)) return "";
-        return `
-            <svg class="m4-verified-badge" viewBox="0 0 24 24" aria-label="Đã xác minh" title="Tài khoản đã xác minh" style="width:15px;height:15px;min-width:15px;vertical-align:-2px;margin-left:4px;display:inline-block;flex-shrink:0;">
-                <circle cx="12" cy="12" r="10" fill="#1d9bf0"></circle>
-                <path d="M9.2 12.4l1.9 1.9 4.2-4.4" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"></path>
-            </svg>
-        `;
-    }
-
-    const userNitroMap = new Map();
-    const userAvatarCache = new Map();
-    const PRESET_AVATAR_FRAMES = new Set([
-        "discord_nitro",
-        "cyber_pulse",
-        "solar_flare",
-        "matrix_orbit",
-        "void_lightning"
-    ]);
-    const NITRO_TIER_META = {
-        basic: { label: "Nitro", icon: "💎", className: "m4-nitro-basic", nameClass: "m4-nitro-name-basic" },
-        boost: { label: "Boost", icon: "🚀", className: "m4-nitro-boost", nameClass: "m4-nitro-name-boost" },
-        ultra: { label: "Max", icon: "👑", className: "m4-nitro-ultra", nameClass: "m4-nitro-name-ultra" }
-    };
-
-    function setUserNitroState(username, info = {}) {
+    function getUserBadgesList(username, explicitFlag = undefined, explicitBadges = undefined) {
         const key = normalize(username);
-        if (!key || !info || typeof info !== "object") return;
-        const prev = userNitroMap.get(key) || { nitroTier: "none", nitroMonths: 0, avatarFrame: "none" };
-        const rawTier = info.nitroTier !== undefined ? String(info.nitroTier || "none").toLowerCase() : prev.nitroTier;
-        const normalizedTier = rawTier === "max" ? "ultra" : rawTier;
-        userNitroMap.set(key, {
-            nitroTier: NITRO_TIER_META[normalizedTier] ? normalizedTier : "none",
-            nitroMonths: info.nitroMonths !== undefined ? Number(info.nitroMonths || 0) : prev.nitroMonths,
-            avatarFrame: info.avatarFrame !== undefined ? String(info.avatarFrame || "none") : prev.avatarFrame
-        });
-        if (info.avatar && isImageAvatar(info.avatar)) {
-            userAvatarCache.set(key, String(info.avatar).trim());
+        if (Array.isArray(explicitBadges)) {
+            setUserBadgesState(username, explicitBadges, typeof explicitFlag === "boolean" ? explicitFlag : undefined);
+            return key ? (userBadgesMap.get(key) || []) : normalizeBadgesArray(explicitBadges, explicitFlag);
         }
-    }
-
-    function getUserNitroState(username) {
-        const key = normalize(username);
-        if (!key) return { nitroTier: "none", nitroMonths: 0, avatarFrame: "none" };
-        if (userNitroMap.has(key)) return userNitroMap.get(key);
-        if (currentUser && normalize(currentUser.username) === key) {
-            return {
-                nitroTier: currentUser.nitroTier || "none",
-                nitroMonths: Number(currentUser.nitroMonths || 0),
-                avatarFrame: currentUser.avatarFrame || "none"
-            };
+        if (typeof explicitFlag === "boolean") {
+            setUserVerifiedState(username, explicitFlag);
         }
-        return { nitroTier: "none", nitroMonths: 0, avatarFrame: "none" };
+        if (key && userBadgesMap.has(key)) {
+            return userBadgesMap.get(key) || [];
+        }
+        return isUserVerified(username, explicitFlag) ? ["verified"] : [];
     }
 
-    function getNitroBadgeHTML(username, explicitTier = "") {
-        const state = getUserNitroState(username);
-        const rawTier = String(explicitTier || state.nitroTier || "none").toLowerCase();
-        const tier = rawTier === "max" ? "ultra" : rawTier;
-        const meta = NITRO_TIER_META[tier];
-        if (!meta) return "";
-        const months = Number(state.nitroMonths || 0);
-        const title = months > 0 ? `Nitro (${months} tháng)` : `Nitro ${meta.label}`;
-        return `<span class="m4-nitro-badge ${meta.className}" title="${escapeHTML(title)}">${meta.icon} ${meta.label}</span>`;
+    function getVerifiedBadgeHTML(username, explicitFlag = undefined, explicitBadges = undefined) {
+        const badges = getUserBadgesList(username, explicitFlag, explicitBadges);
+        if (!badges.length) return "";
+        const svgs = badges
+            .map(id => {
+                const item = M4_BADGE_MAP.get(id);
+                if (!item) return "";
+                return item.svg.replace(
+                    'class="m4-badge-icon"',
+                    'class="m4-verified-badge m4-badge-icon" style="vertical-align:-3px;margin-left:4px;display:inline-block;flex-shrink:0;"'
+                );
+            })
+            .filter(Boolean)
+            .join("");
+        return svgs ? `<span class="m4-user-badges-inline" style="display:inline-flex;align-items:center;gap:3px;vertical-align:middle;margin-left:2px;">${svgs}</span>` : "";
     }
 
-    function renderUsernameWithBadge(username, explicitFlag = undefined) {
+    function renderUsernameWithBadge(username, explicitFlag = undefined, explicitBadges = undefined) {
         const safeName = escapeHTML(username || "User");
-        const state = getUserNitroState(username);
-        const meta = NITRO_TIER_META[state.nitroTier];
-        const nameSpan = meta ? `<span class="${meta.nameClass}">${safeName}</span>` : safeName;
-        return `${nameSpan}${getVerifiedBadgeHTML(username, explicitFlag)}${getNitroBadgeHTML(username)}`;
+        return `${safeName}${getVerifiedBadgeHTML(username, explicitFlag, explicitBadges)}`;
     }
 
     function refreshAllVisibleVerifiedBadges() {
@@ -1492,25 +1476,14 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function renderAvatar(value, username = "") {
-        const key = normalize(username);
-        let rawVal = String(value || "").trim();
-        if (isImageAvatar(rawVal) && key) {
-            userAvatarCache.set(key, rawVal);
-        } else if (!isImageAvatar(rawVal) && key && userAvatarCache.has(key)) {
-            rawVal = userAvatarCache.get(key);
-        } else if (!isImageAvatar(rawVal) && currentUser && key && normalize(currentUser.username) === key && isImageAvatar(currentUser.avatar)) {
-            rawVal = String(currentUser.avatar).trim();
-        }
-
-        const nitroState = getUserNitroState(username);
-        const frame = nitroState.avatarFrame || "none";
-        const frameClass = PRESET_AVATAR_FRAMES.has(frame) ? ` m4-frame-${frame}` : "";
-        const avatar = String(rawVal || getInitial(username)).trim();
+        const avatar = String(
+            value || getInitial(username)
+        ).trim();
 
         if (isImageAvatar(avatar)) {
             return `
                 <img
-                    class="avatar-image${frameClass}"
+                    class="avatar-image"
                     src="${escapeHTML(avatar)}"
                     alt="${escapeHTML(username || "Avatar")}"
                     loading="lazy"
@@ -1519,7 +1492,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         return `
-            <span class="avatar-letter${frameClass}">
+            <span class="avatar-letter">
                 ${escapeHTML(avatar || getInitial(username))}
             </span>
         `;
@@ -1625,9 +1598,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             }
 
-            if (typeof p.verified === "boolean") {
-                setUserVerifiedState(p.username, p.verified);
-            }
+            if (Array.isArray(p.badges)) { setUserBadgesState(p.username, p.badges, p.verified); } else if (typeof p.verified === "boolean") { setUserVerifiedState(p.username, p.verified); }
             if (avatarEl) avatarEl.innerHTML = renderAvatar(p.avatar, p.username);
             if (usernameEl) usernameEl.innerHTML = renderUsernameWithBadge(p.username, p.verified);
             if (statusEl) {
@@ -2643,9 +2614,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const buildSingleCommentHTML = (c, isReply = false) => {
             const canDel = Boolean(c.mine || isCurrentUser(c.username));
-            if (typeof c.verified === "boolean") {
-                setUserVerifiedState(c.username, c.verified);
-            }
+            if (Array.isArray(c.badges)) { setUserBadgesState(c.username, c.badges, c.verified); } else if (typeof c.verified === "boolean") { setUserVerifiedState(c.username, c.verified); }
             const replyTag = c.replyToUsername
                 ? `<span style="color:#818cf8;font-weight:600;margin-right:4px;">@${renderUsernameWithBadge(c.replyToUsername, c.replyToVerified)}</span>`
                 : "";
@@ -2696,16 +2665,8 @@ document.addEventListener("DOMContentLoaded", () => {
     function renderSocialPost(post, target = socialFeedList, options = {}) {
         if (!target || !post) return;
 
-        if (post.nitroTier || post.avatarFrame || post.avatar) {
-            setUserNitroState(post.username, post);
-        }
-        const authorNitro = getUserNitroState(post.username);
-        const postNitroClass = NITRO_TIER_META[authorNitro.nitroTier]
-            ? ` m4-post-nitro-${authorNitro.nitroTier}`
-            : "";
-
         const article = document.createElement("article");
-        article.className = `social-post-card${postNitroClass}`;
+        article.className = "social-post-card";
         article.dataset.postId = String(post.id || "");
         article.style.cssText = "width:100%;max-width:100%;margin:0;box-sizing:border-box;";
 
@@ -2741,9 +2702,7 @@ document.addEventListener("DOMContentLoaded", () => {
         authorBox.className = "social-post-author";
         authorBox.style.cssText = "display:flex;flex-direction:column;min-width:0;flex:1;";
 
-        if (typeof post.verified === "boolean") {
-            setUserVerifiedState(username, post.verified);
-        }
+        if (Array.isArray(post.badges)) { setUserBadgesState(username, post.badges, post.verified); } else if (typeof post.verified === "boolean") { setUserVerifiedState(username, post.verified); }
         const authorName = document.createElement("strong");
         authorName.innerHTML = renderUsernameWithBadge(username, post.verified);
         authorName.dataset.profileUsername = username;
@@ -3178,12 +3137,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const tabBar = document.createElement("div");
         tabBar.style.cssText =
-            "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:8px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.12);width:100%;box-sizing:border-box;";
+            "display:flex;gap:8px;flex-wrap:wrap;margin-bottom:4px;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.12);";
 
         const tabs = [
             { key: "posts", label: `📝 Bài viết (${ownPosts.length})` },
-            { key: "reposts", label: `🔁 Đăng lại (${profileReposts.length})` },
-            { key: "liked_videos", label: `❤️ Đã thích (${profileLikedVideos.length})` }
+            { key: "reposts", label: `🔁 Bài đăng đã đăng lại (${profileReposts.length})` },
+            { key: "liked_videos", label: `❤️ Video đã thích (${profileLikedVideos.length})` }
         ];
 
         tabs.forEach(tab => {
@@ -3191,9 +3150,8 @@ document.addEventListener("DOMContentLoaded", () => {
             btn.type = "button";
             const isActive = activeProfileTab === tab.key;
             btn.textContent = tab.label;
-            btn.title = tab.label;
             btn.style.cssText =
-                `padding:7px 4px;border-radius:9px;border:1px solid ${isActive ? "#5865f2" : "rgba(255,255,255,.16)"};background:${isActive ? "rgba(88,101,242,.28)" : "rgba(255,255,255,.04)"};color:inherit;font-size:12px;font-weight:${isActive ? "700" : "500"};cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;min-width:0;`;
+                `padding:7px 13px;border-radius:9px;border:1px solid ${isActive ? "#5865f2" : "rgba(255,255,255,.16)"};background:${isActive ? "rgba(88,101,242,.26)" : "rgba(255,255,255,.04)"};color:inherit;font-size:13px;font-weight:${isActive ? "700" : "500"};cursor:pointer;`;
             btn.addEventListener("click", () => {
                 activeProfileTab = tab.key;
                 renderOwnProfilePosts();
@@ -4890,23 +4848,48 @@ document.addEventListener("DOMContentLoaded", () => {
                 ...currentUser,
                 ...user
             };
-            if (typeof currentUser.verified === "boolean") {
-                setUserVerifiedState(currentUser.username, currentUser.verified);
-            }
-            setUserNitroState(currentUser.username, currentUser);
+            if (Array.isArray(currentUser.badges)) { setUserBadgesState(currentUser.username, currentUser.badges, currentUser.verified); } else if (typeof currentUser.verified === "boolean") { setUserVerifiedState(currentUser.username, currentUser.verified); }
 
             updateCurrentUserUI();
         });
 
-        socket.on("user_nitro_updated", data => {
+        socket.on("user_badges_updated", data => {
             if (!data?.username) return;
-            setUserNitroState(data.username, data);
-            if (currentUser && normalize(currentUser.username) === normalize(data.username)) {
-                currentUser.nitroTier = data.nitroTier;
-                currentUser.nitroMonths = data.nitroMonths;
-                currentUser.nitroExpiresAt = data.nitroExpiresAt;
-                currentUser.avatarFrame = data.avatarFrame;
+            const targetName = String(data.username);
+            const badges = normalizeBadgesArray(data.badges, data.verified);
+            const verified = badges.includes("verified");
+
+            setUserBadgesState(targetName, badges, verified);
+
+            if (currentUser && normalize(currentUser.username) === normalize(targetName)) {
+                currentUser.badges = badges;
+                currentUser.verified = verified;
             }
+
+            if (currentChatUser && normalize(currentChatUser.username) === normalize(targetName)) {
+                currentChatUser.badges = badges;
+                currentChatUser.verified = verified;
+            }
+
+            friends = friends.map(f =>
+                normalize(f.username) === normalize(targetName)
+                    ? { ...f, badges, verified }
+                    : f
+            );
+
+            socialPosts = socialPosts.map(p => ({
+                ...p,
+                badges: normalize(p.username) === normalize(targetName) ? badges : p.badges,
+                verified: normalize(p.username) === normalize(targetName) ? verified : p.verified,
+                comments: Array.isArray(p.comments)
+                    ? p.comments.map(c =>
+                        normalize(c.username) === normalize(targetName)
+                            ? { ...c, badges, verified }
+                            : c
+                    )
+                    : p.comments
+            }));
+
             refreshAllVisibleVerifiedBadges();
         });
 
@@ -4915,7 +4898,11 @@ document.addEventListener("DOMContentLoaded", () => {
             const targetName = String(data.username);
             const verified = Boolean(data.verified);
 
-            setUserVerifiedState(targetName, verified);
+            if (Array.isArray(data.badges)) {
+                setUserBadgesState(targetName, data.badges, verified);
+            } else {
+                setUserVerifiedState(targetName, verified);
+            }
 
             if (currentUser && normalize(currentUser.username) === normalize(targetName)) {
                 currentUser.verified = verified;
@@ -6591,44 +6578,13 @@ document.addEventListener("DOMContentLoaded", () => {
         avatarUpload.value = "";
     });
 
-    async function updateAvatar(avatar) {
-        const cleanAvatar = String(avatar || "").trim();
-        if (!cleanAvatar) return;
-
-        try {
-            const res = await fetch("/api/avatar", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                credentials: "include",
-                body: JSON.stringify({ avatar: cleanAvatar })
-            });
-            const data = await res.json();
-            if (!res.ok || !data.success) {
-                showToast(data.message || data.error || "Không thể lưu ảnh đại diện.", "error");
-                return;
-            }
-
-            const savedAvatar = String(data.avatar || cleanAvatar).trim();
-            if (currentUser) {
-                currentUser.avatar = savedAvatar;
-                userAvatarCache.set(normalize(currentUser.username), savedAvatar);
-            }
-
-            if (socket?.connected) {
-                socket.emit("update_avatar", { avatar: savedAvatar });
-            }
-
-            updateCurrentUserUI();
-            syncM4SocialAccount();
-            renderSocialFeed();
-            renderOwnProfilePosts();
-            renderStoriesBar();
-            renderFriends();
-            showToast("Đã lưu ảnh đại diện vĩnh viễn!", "success");
-        } catch (err) {
-            console.error("[UPDATE AVATAR]", err);
-            showToast("Lỗi kết nối khi lưu ảnh đại diện.", "error");
+    function updateAvatar(avatar) {
+        if (!socket?.connected) {
+            showToast("Chưa kết nối máy chủ.", "error");
+            return;
         }
+
+        socket.emit("update_avatar", { avatar });
     }
 
     /* =====================================================
