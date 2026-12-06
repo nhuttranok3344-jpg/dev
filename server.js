@@ -50,6 +50,45 @@ const PRESET_AVATAR_FRAMES = [
     "void_lightning"
 ];
 
+const VALID_BADGES = [
+    "verified",
+    "ceo",
+    "scam",
+    "ff",
+    "v_badge",
+    "cr7",
+    "csharp",
+    "paypal",
+    "tiktok",
+    "vip"
+];
+
+function parseUserBadges(rawBadges, verifiedFlag = false) {
+    let arr = [];
+    if (Array.isArray(rawBadges)) {
+        arr = rawBadges;
+    } else if (typeof rawBadges === "string" && rawBadges.trim()) {
+        try {
+            const parsed = JSON.parse(rawBadges);
+            if (Array.isArray(parsed)) arr = parsed;
+        } catch {}
+    }
+
+    const set = new Set();
+    for (const item of arr) {
+        const key = String(item || "").trim().toLowerCase();
+        if (VALID_BADGES.includes(key)) {
+            set.add(key);
+        }
+    }
+
+    if (verifiedFlag) {
+        set.add("verified");
+    }
+
+    return VALID_BADGES.filter(id => set.has(id));
+}
+
 if (!DATABASE_URL) {
     console.error("[ERROR] DATABASE_URL NOT FOUND");
 }
@@ -230,6 +269,18 @@ async function initDatabase() {
     await pool.query(`
         ALTER TABLE users
         ADD COLUMN IF NOT EXISTS verified BOOLEAN DEFAULT FALSE
+    `);
+
+    await pool.query(`
+        ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS badges TEXT DEFAULT '[]'
+    `);
+
+    await pool.query(`
+        UPDATE users
+        SET badges = '["verified"]'
+        WHERE COALESCE(verified, FALSE) = TRUE
+          AND (badges IS NULL OR badges = '' OR badges = '[]')
     `);
 
     await pool.query(`
@@ -656,6 +707,7 @@ async function getUser(username) {
             bio,
             cover,
             COALESCE(verified, FALSE) AS verified,
+            COALESCE(badges, '[]') AS badges,
             COALESCE(balance, 0) AS balance,
             COALESCE(nitro_tier, 'none') AS nitro_tier,
             COALESCE(nitro_months, 0) AS nitro_months,
@@ -688,7 +740,8 @@ async function getUser(username) {
         avatar: row.avatar || "",
         bio: row.bio || "",
         cover: row.cover || "",
-        verified: Boolean(row.verified),
+        verified: parseUserBadges(row.badges, Boolean(row.verified)).includes("verified"),
+        badges: parseUserBadges(row.badges, Boolean(row.verified)),
         balance: Number(row.balance) || 0,
         nitroTier: nitro.nitroTier,
         nitroMonths: nitro.nitroMonths,
@@ -739,7 +792,8 @@ async function createUser(username, password) {
         avatar: row.avatar || "",
         bio: "",
         cover: "",
-        verified: Boolean(row.verified),
+        verified: false,
+        badges: [],
         balance: 0,
         nitroTier: "none",
         nitroMonths: 0,
@@ -1488,6 +1542,7 @@ app.get("/api/me", requireAuth, async (req, res) => {
             bio: user.bio,
             cover: user.cover,
             verified: Boolean(user.verified),
+            badges: Array.isArray(user.badges) ? user.badges : parseUserBadges(null, Boolean(user.verified)),
             isAdmin: hasValidAdminSession(req),
             balance: user.balance,
             nitroTier: user.nitroTier,
@@ -1714,6 +1769,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                     p.*,
                     COALESCE(NULLIF(u.avatar, ''), p.author_avatar, '') AS current_avatar,
                     COALESCE(u.verified, FALSE) AS author_verified,
+                    COALESCE(u.badges, '[]') AS author_badges,
                     COALESCE(u.nitro_tier, 'none') AS author_nitro_tier,
                     COALESCE(u.nitro_months, 0) AS author_nitro_months,
                     COALESCE(u.nitro_expires_at, 0) AS author_nitro_expires_at,
@@ -1729,6 +1785,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                     p.*,
                     COALESCE(NULLIF(u.avatar, ''), p.author_avatar, '') AS current_avatar,
                     COALESCE(u.verified, FALSE) AS author_verified,
+                    COALESCE(u.badges, '[]') AS author_badges,
                     COALESCE(u.nitro_tier, 'none') AS author_nitro_tier,
                     COALESCE(u.nitro_months, 0) AS author_nitro_months,
                     COALESCE(u.nitro_expires_at, 0) AS author_nitro_expires_at,
@@ -1746,6 +1803,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                     p.*,
                     COALESCE(NULLIF(u.avatar, ''), p.author_avatar, '') AS current_avatar,
                     COALESCE(u.verified, FALSE) AS author_verified,
+                    COALESCE(u.badges, '[]') AS author_badges,
                     COALESCE(u.nitro_tier, 'none') AS author_nitro_tier,
                     COALESCE(u.nitro_months, 0) AS author_nitro_months,
                     COALESCE(u.nitro_expires_at, 0) AS author_nitro_expires_at,
@@ -1771,7 +1829,8 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                 id: row.id,
                 username: row.author_username,
                 avatar: row.current_avatar || row.author_avatar || "",
-                verified: Boolean(row.author_verified),
+                verified: parseUserBadges(row.author_badges, Boolean(row.author_verified)).includes("verified"),
+                badges: parseUserBadges(row.author_badges, Boolean(row.author_verified)),
                 nitroTier: nitro.nitroTier,
                 nitroMonths: nitro.nitroMonths,
                 avatarFrame: nitro.avatarFrame,
@@ -1816,6 +1875,7 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
                 bio: user.bio,
                 cover: user.cover,
                 verified: Boolean(user.verified),
+                badges: Array.isArray(user.badges) ? user.badges : [],
                 nitroTier: user.nitroTier,
                 nitroMonths: user.nitroMonths,
                 avatarFrame: user.avatarFrame,
@@ -2061,6 +2121,7 @@ app.get("/api/user/:username", async (req, res) => {
                 bio: user.bio,
                 cover: user.cover,
                 verified: Boolean(user.verified),
+                badges: Array.isArray(user.badges) ? user.badges : [],
                 nitroTier: user.nitroTier,
                 nitroMonths: user.nitroMonths,
                 avatarFrame: user.avatarFrame,
@@ -2102,6 +2163,7 @@ async function getConversation(userA, userB) {
             m.sender_username AS username,
             COALESCE(NULLIF(u.avatar, ''), m.sender_avatar, '') AS avatar,
             COALESCE(u.verified, FALSE) AS verified,
+            COALESCE(u.badges, '[]') AS badges,
             COALESCE(u.nitro_tier, 'none') AS nitro_tier,
             COALESCE(u.nitro_months, 0) AS nitro_months,
             COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
@@ -2139,7 +2201,8 @@ async function getConversation(userA, userB) {
             id: row.id,
             username: row.username,
             avatar: row.avatar || "",
-            verified: Boolean(row.verified),
+            verified: parseUserBadges(row.badges, Boolean(row.verified)).includes("verified"),
+            badges: parseUserBadges(row.badges, Boolean(row.verified)),
             nitroTier: nitro.nitroTier,
             nitroMonths: nitro.nitroMonths,
             avatarFrame: nitro.avatarFrame,
@@ -2269,11 +2332,13 @@ async function attachPostMeta(posts, currentUserKey) {
                 c.author_username,
                 COALESCE(NULLIF(u.avatar, ''), c.author_avatar, '') AS avatar,
                 COALESCE(u.verified, FALSE) AS verified,
+                COALESCE(u.badges, '[]') AS badges,
                 COALESCE(u.nitro_tier, 'none') AS nitro_tier,
                 COALESCE(u.nitro_months, 0) AS nitro_months,
                 COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
                 COALESCE(u.avatar_frame, 'none') AS avatar_frame,
                 COALESCE(ru.verified, FALSE) AS reply_to_verified,
+                COALESCE(ru.badges, '[]') AS reply_to_badges,
                 c.content,
                 c.parent_id,
                 c.reply_to_username,
@@ -2333,14 +2398,16 @@ async function attachPostMeta(posts, currentUserKey) {
             postId: c.post_id,
             username: c.author_username,
             avatar: c.avatar || "",
-            verified: Boolean(c.verified),
+            verified: parseUserBadges(c.badges, Boolean(c.verified)).includes("verified"),
+            badges: parseUserBadges(c.badges, Boolean(c.verified)),
             nitroTier: cNitro.nitroTier,
             nitroMonths: cNitro.nitroMonths,
             avatarFrame: cNitro.avatarFrame,
             content: c.content || "",
             parentId: c.parent_id || null,
             replyToUsername: c.reply_to_username || "",
-            replyToVerified: Boolean(c.reply_to_verified),
+            replyToVerified: parseUserBadges(c.reply_to_badges, Boolean(c.reply_to_verified)).includes("verified"),
+            replyToBadges: parseUserBadges(c.reply_to_badges, Boolean(c.reply_to_verified)),
             createdAt: Number(c.created_at) || 0,
             mine: c.author_key === currentUserKey
         });
@@ -2544,6 +2611,7 @@ async function handleGetPosts(req, res) {
                     p.created_at,
                     COALESCE(NULLIF(u.avatar, ''), p.author_avatar, '') AS current_avatar,
                     COALESCE(u.verified, FALSE) AS author_verified,
+                    COALESCE(u.badges, '[]') AS author_badges,
                     COALESCE(u.nitro_tier, 'none') AS author_nitro_tier,
                     COALESCE(u.nitro_months, 0) AS author_nitro_months,
                     COALESCE(u.nitro_expires_at, 0) AS author_nitro_expires_at,
@@ -2567,6 +2635,7 @@ async function handleGetPosts(req, res) {
                     p.created_at,
                     COALESCE(NULLIF(u.avatar, ''), p.author_avatar, '') AS current_avatar,
                     COALESCE(u.verified, FALSE) AS author_verified,
+                    COALESCE(u.badges, '[]') AS author_badges,
                     COALESCE(u.nitro_tier, 'none') AS author_nitro_tier,
                     COALESCE(u.nitro_months, 0) AS author_nitro_months,
                     COALESCE(u.nitro_expires_at, 0) AS author_nitro_expires_at,
@@ -2591,7 +2660,8 @@ async function handleGetPosts(req, res) {
                 id: row.id,
                 username: row.author_username,
                 avatar: row.current_avatar || "",
-                verified: Boolean(row.author_verified),
+                verified: parseUserBadges(row.author_badges, Boolean(row.author_verified)).includes("verified"),
+                badges: parseUserBadges(row.author_badges, Boolean(row.author_verified)),
                 nitroTier: nitro.nitroTier,
                 nitroMonths: nitro.nitroMonths,
                 avatarFrame: nitro.avatarFrame,
@@ -2835,11 +2905,13 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
                 c.author_username,
                 COALESCE(NULLIF(u.avatar, ''), c.author_avatar, '') AS avatar,
                 COALESCE(u.verified, FALSE) AS verified,
+                COALESCE(u.badges, '[]') AS badges,
                 COALESCE(u.nitro_tier, 'none') AS nitro_tier,
                 COALESCE(u.nitro_months, 0) AS nitro_months,
                 COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
                 COALESCE(u.avatar_frame, 'none') AS avatar_frame,
                 COALESCE(ru.verified, FALSE) AS reply_to_verified,
+                COALESCE(ru.badges, '[]') AS reply_to_badges,
                 c.content,
                 c.parent_id,
                 c.reply_to_username,
@@ -2861,14 +2933,16 @@ app.get("/api/posts/:id/comments", requireAuth, async (req, res) => {
                     postId: c.post_id,
                     username: c.author_username,
                     avatar: c.avatar || "",
-                    verified: Boolean(c.verified),
+                    verified: parseUserBadges(c.badges, Boolean(c.verified)).includes("verified"),
+                    badges: parseUserBadges(c.badges, Boolean(c.verified)),
                     nitroTier: cNitro.nitroTier,
                     nitroMonths: cNitro.nitroMonths,
                     avatarFrame: cNitro.avatarFrame,
                     content: c.content || "",
                     parentId: c.parent_id || null,
                     replyToUsername: c.reply_to_username || "",
-                    replyToVerified: Boolean(c.reply_to_verified),
+                    replyToVerified: parseUserBadges(c.reply_to_badges, Boolean(c.reply_to_verified)).includes("verified"),
+                    replyToBadges: parseUserBadges(c.reply_to_badges, Boolean(c.reply_to_verified)),
                     createdAt: Number(c.created_at) || 0,
                     mine: c.author_key === req.user.usernameKey
                 };
@@ -3221,6 +3295,7 @@ app.post("/api/stories", requireAuth, async (req, res) => {
         ]);
 
         story.verified = Boolean(req.user.verified);
+        story.badges = Array.isArray(req.user.badges) ? req.user.badges : [];
         io.emit("new_story", { ...story, mine: false });
 
         if (sharedPostId) {
@@ -3282,7 +3357,7 @@ app.get("/api/stories", requireAuth, async (req, res) => {
             LEFT JOIN users u ON u.username_key = s.author_key
             LEFT JOIN story_likes sl ON sl.story_id = s.id
             WHERE s.created_at > $2
-            GROUP BY s.id, u.avatar, u.verified, u.nitro_tier, u.nitro_months, u.nitro_expires_at, u.avatar_frame
+            GROUP BY s.id, u.avatar, u.verified, u.badges, u.nitro_tier, u.nitro_months, u.nitro_expires_at, u.avatar_frame
             ORDER BY s.created_at DESC
             LIMIT 100
         `, [userKey, cutoff]);
@@ -3297,7 +3372,8 @@ app.get("/api/stories", requireAuth, async (req, res) => {
                     id: r.id,
                     username: r.author_username,
                     avatar: r.avatar || "",
-                    verified: Boolean(r.verified),
+                    verified: parseUserBadges(r.badges, Boolean(r.verified)).includes("verified"),
+                    badges: parseUserBadges(r.badges, Boolean(r.verified)),
                     nitroTier: sNitro.nitroTier,
                     nitroMonths: sNitro.nitroMonths,
                     avatarFrame: sNitro.avatarFrame,
@@ -3573,6 +3649,7 @@ app.get("/api/friends/:username", requireAuth, async (req, res) => {
                 username: user.username,
                 avatar: user.avatar,
                 verified: Boolean(user.verified),
+                badges: Array.isArray(user.badges) ? user.badges : [],
                 nitroTier: user.nitroTier,
                 nitroMonths: user.nitroMonths,
                 avatarFrame: user.avatarFrame,
@@ -3791,6 +3868,7 @@ async function getGroupMessages(groupId, limit = 100) {
             gm.sender_username AS username,
             COALESCE(NULLIF(u.avatar, ''), gm.sender_avatar, '') AS avatar,
             COALESCE(u.verified, FALSE) AS verified,
+            COALESCE(u.badges, '[]') AS badges,
             COALESCE(u.nitro_tier, 'none') AS nitro_tier,
             COALESCE(u.nitro_months, 0) AS nitro_months,
             COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
@@ -3817,7 +3895,8 @@ async function getGroupMessages(groupId, limit = 100) {
             groupId: r.group_id,
             username: r.username,
             avatar: r.avatar || "",
-            verified: Boolean(r.verified),
+            verified: parseUserBadges(r.badges, Boolean(r.verified)).includes("verified"),
+            badges: parseUserBadges(r.badges, Boolean(r.verified)),
             nitroTier: nitro.nitroTier,
             nitroMonths: nitro.nitroMonths,
             avatarFrame: nitro.avatarFrame,
@@ -4368,7 +4447,8 @@ app.get("/api/groups/:id/members", requireAuth, async (req, res) => {
             return {
                 username: row.username,
                 avatar: row.avatar || "",
-                verified: Boolean(row.verified),
+                verified: parseUserBadges(row.badges, Boolean(row.verified)).includes("verified"),
+                badges: parseUserBadges(row.badges, Boolean(row.verified)),
                 nitroTier: mNitro.nitroTier,
                 nitroMonths: mNitro.nitroMonths,
                 avatarFrame: mNitro.avatarFrame,
@@ -4841,6 +4921,8 @@ io.on("connection", socket => {
             socket.emit("current_user", {
                 username: user.username,
                 avatar: user.avatar,
+                verified: Boolean(user.verified),
+                badges: Array.isArray(user.badges) ? user.badges : [],
                 nitroTier: user.nitroTier,
                 nitroMonths: user.nitroMonths,
                 avatarFrame: user.avatarFrame,
@@ -4967,6 +5049,7 @@ io.on("connection", socket => {
                 username: sender.username,
                 avatar: sender.avatar,
                 verified: Boolean(sender.verified),
+                badges: Array.isArray(sender.badges) ? sender.badges : [],
                 nitroTier: sender.nitroTier,
                 nitroMonths: sender.nitroMonths,
                 avatarFrame: sender.avatarFrame,
@@ -5086,6 +5169,7 @@ io.on("connection", socket => {
                 username: sender.username,
                 avatar: sender.avatar || "",
                 verified: Boolean(sender.verified),
+                badges: Array.isArray(sender.badges) ? sender.badges : [],
                 nitroTier: sender.nitroTier,
                 nitroMonths: sender.nitroMonths,
                 avatarFrame: sender.avatarFrame,
@@ -5668,6 +5752,7 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
                 u.avatar,
                 u.bio,
                 COALESCE(u.verified, FALSE) AS verified,
+                COALESCE(u.badges, '[]') AS badges,
                 COALESCE(u.balance, 0) AS balance,
                 COALESCE(u.nitro_tier, 'none') AS nitro_tier,
                 COALESCE(u.nitro_months, 0) AS nitro_months,
@@ -5702,7 +5787,8 @@ app.get("/api/admin/users", requireAdmin, async (req, res) => {
                 username: row.username,
                 avatar: row.avatar || "",
                 bio: row.bio || "",
-                verified: Boolean(row.verified),
+                verified: parseUserBadges(row.badges, Boolean(row.verified)).includes("verified"),
+                badges: parseUserBadges(row.badges, Boolean(row.verified)),
                 balance: Number(row.balance) || 0,
                 nitroTier: nitro.nitroTier,
                 nitroMonths: nitro.nitroMonths,
@@ -5746,16 +5832,14 @@ app.post("/api/admin/users/:username/verify", requireAdmin, async (req, res) => 
             });
         }
 
-        const verified = Boolean(req.body?.verified);
+        const existingRes = await pool.query(`
+            SELECT username, avatar, bio, COALESCE(verified, FALSE) AS verified, COALESCE(badges, '[]') AS badges, created_at
+            FROM users
+            WHERE username_key = $1
+            LIMIT 1
+        `, [key]);
 
-        const result = await pool.query(`
-            UPDATE users
-            SET verified = $1
-            WHERE username_key = $2
-            RETURNING username, avatar, bio, COALESCE(verified, FALSE) AS verified, created_at
-        `, [verified, key]);
-
-        if (!result.rows.length) {
+        if (!existingRes.rows.length) {
             return res.status(404).json({
                 ok: false,
                 success: false,
@@ -5764,19 +5848,47 @@ app.post("/api/admin/users/:username/verify", requireAdmin, async (req, res) => 
             });
         }
 
+        const verified = Boolean(req.body?.verified);
+        const currentBadges = parseUserBadges(
+            existingRes.rows[0].badges,
+            Boolean(existingRes.rows[0].verified)
+        );
+        const set = new Set(currentBadges);
+        if (verified) {
+            set.add("verified");
+        } else {
+            set.delete("verified");
+        }
+        const nextBadges = VALID_BADGES.filter(id => set.has(id));
+
+        const result = await pool.query(`
+            UPDATE users
+            SET verified = $1, badges = $2
+            WHERE username_key = $3
+            RETURNING username, avatar, bio, COALESCE(verified, FALSE) AS verified, COALESCE(badges, '[]') AS badges, created_at
+        `, [verified, JSON.stringify(nextBadges), key]);
+
         const row = result.rows[0];
         const updatedUser = {
             username: row.username,
             avatar: row.avatar || "",
             bio: row.bio || "",
             verified: Boolean(row.verified),
+            badges: nextBadges,
             online: isUserOnline(row.username),
             createdAt: Number(row.created_at) || 0
         };
 
         io.emit("user_verified", {
             username: updatedUser.username,
-            verified: updatedUser.verified
+            verified: updatedUser.verified,
+            badges: updatedUser.badges
+        });
+
+        io.emit("user_badges_updated", {
+            username: updatedUser.username,
+            verified: updatedUser.verified,
+            badges: updatedUser.badges
         });
 
         return res.json({
@@ -5791,6 +5903,116 @@ app.post("/api/admin/users/:username/verify", requireAdmin, async (req, res) => 
             success: false,
             error: "Không thể cập nhật trạng thái tích xanh.",
             message: "Không thể cập nhật trạng thái tích xanh."
+        });
+    }
+});
+
+app.post("/api/admin/users/:username/badges", requireAdmin, async (req, res) => {
+    try {
+        const key = normalizeUsername(req.params.username);
+        if (!key) {
+            return res.status(400).json({
+                ok: false,
+                success: false,
+                error: "Username không hợp lệ.",
+                message: "Username không hợp lệ."
+            });
+        }
+
+        const existingRes = await pool.query(`
+            SELECT username, avatar, bio, COALESCE(verified, FALSE) AS verified, COALESCE(badges, '[]') AS badges, created_at
+            FROM users
+            WHERE username_key = $1
+            LIMIT 1
+        `, [key]);
+
+        if (!existingRes.rows.length) {
+            return res.status(404).json({
+                ok: false,
+                success: false,
+                error: "Không tìm thấy tài khoản.",
+                message: "Không tìm thấy tài khoản."
+            });
+        }
+
+        let nextBadges = [];
+        if (Array.isArray(req.body?.badges)) {
+            nextBadges = parseUserBadges(req.body.badges, false);
+        } else if (typeof req.body?.badge === "string") {
+            const singleKey = req.body.badge.trim().toLowerCase();
+            if (!VALID_BADGES.includes(singleKey)) {
+                return res.status(400).json({
+                    ok: false,
+                    success: false,
+                    error: "Loại huy hiệu không hợp lệ.",
+                    message: "Loại huy hiệu không hợp lệ."
+                });
+            }
+            const currentBadges = parseUserBadges(
+                existingRes.rows[0].badges,
+                Boolean(existingRes.rows[0].verified)
+            );
+            const set = new Set(currentBadges);
+            if (req.body.enabled) {
+                set.add(singleKey);
+            } else {
+                set.delete(singleKey);
+            }
+            nextBadges = VALID_BADGES.filter(id => set.has(id));
+        } else {
+            return res.status(400).json({
+                ok: false,
+                success: false,
+                error: "Dữ liệu huy hiệu không hợp lệ.",
+                message: "Dữ liệu huy hiệu không hợp lệ."
+            });
+        }
+
+        const nextVerified = nextBadges.includes("verified");
+
+        const result = await pool.query(`
+            UPDATE users
+            SET verified = $1, badges = $2
+            WHERE username_key = $3
+            RETURNING username, avatar, bio, COALESCE(verified, FALSE) AS verified, COALESCE(badges, '[]') AS badges, created_at
+        `, [nextVerified, JSON.stringify(nextBadges), key]);
+
+        const row = result.rows[0];
+        const updatedUser = {
+            username: row.username,
+            avatar: row.avatar || "",
+            bio: row.bio || "",
+            verified: nextVerified,
+            badges: nextBadges,
+            online: isUserOnline(row.username),
+            createdAt: Number(row.created_at) || 0
+        };
+
+        io.emit("user_verified", {
+            username: updatedUser.username,
+            verified: updatedUser.verified,
+            badges: updatedUser.badges
+        });
+
+        io.emit("user_badges_updated", {
+            username: updatedUser.username,
+            verified: updatedUser.verified,
+            badges: updatedUser.badges
+        });
+
+        return res.json({
+            ok: true,
+            success: true,
+            message: `Đã cập nhật huy hiệu cho ${updatedUser.username}.`,
+            user: updatedUser
+        });
+    } catch (error) {
+        console.error("[ADMIN BADGES USER]", error);
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            error: "Không thể cập nhật huy hiệu tài khoản.",
+            message: "Không thể cập nhật huy hiệu tài khoản."
         });
     }
 });
