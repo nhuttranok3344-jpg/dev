@@ -1,255 +1,358 @@
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-    <meta charset="UTF-8">
-
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
-
-    <meta
-        name="theme-color"
-        content="#080a0f"
-    >
-
-    <title>Đăng nhập • M4 Chat</title>
-
-    <link
-        rel="stylesheet"
-        href="/login.css"
-    >
-</head>
-
-<body>
-
-    <div class="login-page">
-
-        <!-- Background -->
-
-        <div class="bg-glow bg-glow-one"></div>
-        <div class="bg-glow bg-glow-two"></div>
-
-
-        <!-- Login Card -->
-
-        <main class="login-card">
-
-            <div class="brand">
-
-                <div class="brand-logo">
-                    M4
-                </div>
-
-                <div class="brand-text">
-
-                    <strong>
-                        M4 CHAT
-                    </strong>
-
-                    <span>
-                        PRIVATE MESSENGER
-                    </span>
-
-                </div>
-
-            </div>
-
-
-            <div class="login-heading">
-
-                <h1>
-                    Chào mừng trở lại
-                </h1>
-
-                <p>
-                    Đăng nhập để tiếp tục trò chuyện.
-                </p>
-
-            </div>
-
-
-            <form
-                id="loginForm"
-                autocomplete="on"
-            >
-
-                <!-- Username -->
-
-                <div class="form-group">
-
-                    <label
-                        for="username"
-                    >
-                        Username
-                    </label>
-
-                    <div class="input-box">
-
-                        <span class="input-icon">
-                            @
-                        </span>
-
-                        <input
-                            id="username"
-                            name="username"
-                            type="text"
-                            placeholder="Nhập username"
-                            maxlength="20"
-                            autocomplete="username"
-                            required
-                        >
-
-                    </div>
-
-                </div>
-
-
-                <!-- Password -->
-
-                <div class="form-group">
-
-                    <div class="label-row">
-
-                        <label
-                            for="password"
-                        >
-                            Mật khẩu
-                        </label>
-
-                    </div>
-
-                    <div class="input-box">
-
-                        <span class="input-icon">
-                            •
-                        </span>
-
-                        <input
-                            id="password"
-                            name="password"
-                            type="password"
-                            placeholder="Nhập mật khẩu"
-                            autocomplete="current-password"
-                            required
-                        >
-
-                        <button
-                            id="togglePassword"
-                            class="password-toggle"
-                            type="button"
-                            aria-label="Hiện mật khẩu"
-                        >
-                            Hiện
-                        </button>
-
-                    </div>
-
-                </div>
-
-
-                <!-- Error -->
-
-                <div
-                    id="loginMessage"
-                    class="form-message"
-                    role="alert"
-                ></div>
-
-
-                <!-- Submit -->
-
-                <button
-                    id="loginButton"
-                    class="login-button"
-                    type="submit"
-                >
-
-                    <span
-                        id="loginButtonText"
-                    >
-                        Đăng nhập
-                    </span>
-
-                    <span
-                        id="loginLoading"
-                        class="loading hidden"
-                    >
-                        <i></i>
-                        <i></i>
-                        <i></i>
-                    </span>
-
-                </button>
-
-            </form>
-
-
-            <!-- Divider -->
-
-            <div class="divider">
-
-                <span></span>
-
-                <small>
-                    M4 CHAT
-                </small>
-
-                <span></span>
-
-            </div>
-
-
-            <!-- Register -->
-
-            <div class="register-box">
-
-                <span>
-                    Chưa có tài khoản?
-                </span>
-
-                <a href="/register.html">
-                    Tạo tài khoản
-                </a>
-
-            </div>
-
-
-            <div class="security-note">
-
-                <span>
-                    🔒
-                </span>
-
-                <span>
-                    Kết nối được bảo vệ bởi M4 Chat
-                </span>
-
-            </div>
-
-        </main>
-
-
-        <footer class="page-footer">
-
-            <span>
-                M4 CHAT
-            </span>
-
-            <span>
-                •
-            </span>
-
-            <span>
-                Private Messenger
-            </span>
-
-        </footer>
-
-    </div>
-
-
-    <script src="/login.js"></script>
-
-</body>
-</html>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: #080a0f;
+  color: #f1f5f9;
+  min-height: 100vh;
+}
+
+.login-page {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  overflow: hidden;
+}
+
+.bg-glow {
+  position: absolute;
+  width: 420px;
+  height: 420px;
+  border-radius: 50%;
+  filter: blur(120px);
+  opacity: 0.22;
+  pointer-events: none;
+}
+
+.bg-glow-one {
+  background: #00d2ff;
+  top: -120px;
+  left: -100px;
+}
+
+.bg-glow-two {
+  background: #2563eb;
+  bottom: -140px;
+  right: -100px;
+}
+
+/* Khung chính 2 cột kiểu Zalo */
+.auth-layout {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 920px;
+  display: grid;
+  grid-template-columns: 1.1fr 0.95fr;
+  background: rgba(15, 20, 30, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(16px);
+}
+
+/* Nền bìa giới thiệu bên trái */
+.intro-cover {
+  position: relative;
+  padding: 40px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: url("https://files.catbox.moe/g1kwwz.png") center/cover no-repeat;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.intro-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(155deg, rgba(8, 12, 22, 0.88) 0%, rgba(10, 25, 47, 0.92) 60%, rgba(8, 10, 15, 0.96) 100%);
+}
+
+.intro-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  height: 100%;
+  justify-content: center;
+}
+
+.intro-content h2 {
+  font-size: 24px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+.intro-content p {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #94a3b8;
+}
+
+.intro-features {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.intro-features li {
+  font-size: 13.5px;
+  color: #cbd5e1;
+  padding-left: 20px;
+  position: relative;
+}
+
+.intro-features li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  color: #38bdf8;
+  font-weight: 700;
+}
+
+/* Logo M4 Chat */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: #0f172a;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-text strong {
+  font-size: 16px;
+  letter-spacing: 0.6px;
+  color: #fff;
+}
+
+.brand-text span {
+  font-size: 10.5px;
+  letter-spacing: 1.2px;
+  color: #38bdf8;
+}
+
+.mobile-brand {
+  display: none;
+  margin-bottom: 18px;
+}
+
+/* Form đăng nhập bên phải */
+.login-card {
+  padding: 40px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.login-heading {
+  margin-bottom: 24px;
+}
+
+.login-heading h1 {
+  font-size: 22px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.login-heading p {
+  font-size: 13.5px;
+  color: #94a3b8;
+}
+
+.form-group {
+  margin-bottom: 16px;
+}
+
+.form-group label {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: #cbd5e1;
+  margin-bottom: 7px;
+}
+
+.input-box {
+  display: flex;
+  align-items: center;
+  background: rgba(10, 14, 23, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 0 12px;
+  transition: border-color 0.2s;
+}
+
+.input-box:focus-within {
+  border-color: #38bdf8;
+}
+
+.input-icon {
+  color: #64748b;
+  font-size: 14px;
+  margin-right: 10px;
+  user-select: none;
+}
+
+.input-box input {
+  width: 100%;
+  height: 44px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: #f8fafc;
+  font-size: 14px;
+}
+
+.password-toggle {
+  background: none;
+  border: none;
+  color: #38bdf8;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding-left: 8px;
+}
+
+.form-message {
+  font-size: 13px;
+  color: #f87171;
+  min-height: 18px;
+  margin-bottom: 10px;
+}
+
+.login-button {
+  width: 100%;
+  height: 44px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #0284c7, #2563eb);
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.2s;
+}
+
+.login-button:hover {
+  opacity: 0.92;
+}
+
+.loading.hidden {
+  display: none;
+}
+
+.loading {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.loading i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+  animation: pulse 0.9s infinite ease-in-out;
+}
+
+.loading i:nth-child(2) { animation-delay: 0.15s; }
+.loading i:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes pulse {
+  0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
+  40% { opacity: 1; transform: scale(1); }
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 20px 0 16px;
+  color: #475569;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+
+.divider span {
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.register-box {
+  text-align: center;
+  font-size: 13.5px;
+  color: #94a3b8;
+}
+
+.register-box a {
+  color: #38bdf8;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.register-box a:hover {
+  text-decoration: underline;
+}
+
+.security-note {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.page-footer {
+  position: relative;
+  z-index: 1;
+  margin-top: 18px;
+  font-size: 12px;
+  color: #475569;
+  letter-spacing: 0.8px;
+}
+
+/* Mobile */
+@media (max-width: 768px) {
+  .auth-layout {
+    grid-template-columns: 1fr;
+    max-width: 420px;
+  }
+
+  .intro-cover {
+    display: none;
+  }
+
+  .mobile-brand {
+    display: flex;
+  }
+
+  .login-card {
+    padding: 32px 24px;
+  }
+}
