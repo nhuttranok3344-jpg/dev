@@ -318,7 +318,14 @@ button, input {
   }
 
   .intro-cover {
-    display: none;
+    display: flex;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .intro-cover img {
+    width: 100%;
+    height: auto;
   }
 }
 
