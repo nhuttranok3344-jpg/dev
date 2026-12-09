@@ -639,13 +639,9 @@
         }
 
         #legacyChatApp .user-panel-info {
-            flex: 1 !important;
-            overflow: hidden;
-        }
-
-        #legacyChatApp .user-panel-info {
             min-width: 0 !important;
             flex: 1 !important;
+            overflow: hidden;
         }
 
         #legacyChatApp .user-panel-info strong {
@@ -655,13 +651,6 @@
             font-size: 13px !important;
             white-space: nowrap;
             overflow: visible !important;
-        }
-
-        #legacyChatApp .chat-header-actions {
-            display: flex !important;
-            align-items: center !important;
-            gap: 8px !important;
-            flex-shrink: 0 !important;
         }
 
         #legacyChatApp .user-panel-info span {
@@ -715,9 +704,10 @@
         }
 
         #legacyChatApp .chat-header-actions {
-            display: flex;
-            align-items: center;
-            gap: 6px;
+            display: flex !important;
+            align-items: center !important;
+            gap: 8px !important;
+            flex-shrink: 0 !important;
         }
 
         #legacyChatApp .chat-avatar {
@@ -1162,13 +1152,15 @@
         }
 
         /* =========================================================
-           COMPACT COUNTRY FLAG BAR (SETTINGS -> APPEARANCE)
+           COUNTRY FLAG PICKER IN SETTINGS -> APPEARANCE
         ========================================================= */
         .flag-bar {
             display: flex;
             align-items: center;
             gap: 8px;
             flex-wrap: wrap;
+            width: 100%;
+            margin-top: 8px;
         }
 
         .flag-btn {
@@ -1905,10 +1897,11 @@
                         <span></span>
                     </label>
                 </div>
-                <div class="setting-item">
+
+                <div class="setting-item" style="flex-direction:column;align-items:flex-start;">
                     <div>
                         <strong>Ngôn ngữ</strong>
-                        <small>Chọn cờ quốc gia để đổi ngôn ngữ hiển thị.</small>
+                        <small>Đồng bộ theo cờ đã chọn ở trang đăng nhập.</small>
                     </div>
                     <div id="login-flag-bar" class="flag-bar"></div>
                 </div>
@@ -1944,18 +1937,86 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/i18n-100.js"></script>
-<script id="m4-i18n-index-bridge">
-(() => {
-    const FLAGS = [
-        { code: "vi", country: "vn", name: "Tiếng Việt" },
-        { code: "en", country: "us", name: "English" },
-        { code: "ja", country: "jp", name: "日本語" },
-        { code: "ko", country: "kr", name: "한국어" },
-        { code: "zh", country: "cn", name: "中文" },
-        { code: "ru", country: "ru", name: "Русский" }
-    ];
 
-    const INDEX_DICT = {
+<!-- =========================================================
+     ĐỒNG BỘ NGÔN NGỮ TỪ LOGIN.HTML SANG TOÀN BỘ INDEX.HTML & APP.JS
+========================================================= -->
+<script id="m4-login-lang-sync">
+(() => {
+    const STORAGE_KEY = "m4_lang";
+    const CACHE_PREFIX = "m4_index_tr_";
+    let allLanguages = [];
+
+    function readCookie(name) {
+        const m = document.cookie.match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
+        return m ? decodeURIComponent(m[1]) : "";
+    }
+
+    function writeLangCookie(code) {
+        try {
+            localStorage.setItem(STORAGE_KEY, code);
+            document.cookie = `${STORAGE_KEY}=${encodeURIComponent(code)}; path=/; max-age=31536000; SameSite=Lax`;
+        } catch {}
+    }
+
+    // Lấy chính xác ngôn ngữ đã chọn ở ngoài login.html trước khi app.js kịp chạy
+    function detectChosenLoginLang() {
+        const fromM4 = window.M4_I18N && typeof window.M4_I18N.getLanguage === "function"
+            ? window.M4_I18N.getLanguage()
+            : "";
+        const fromStorage = localStorage.getItem(STORAGE_KEY)
+            || localStorage.getItem("language")
+            || localStorage.getItem("selectedLanguage")
+            || "";
+        const fromCookie = readCookie(STORAGE_KEY);
+        const fromHtml = document.documentElement.getAttribute("lang") || "";
+
+        for (const candidate of [fromM4, fromStorage, fromCookie, fromHtml]) {
+            const clean = String(candidate || "").trim();
+            if (clean && clean.toLowerCase() !== "vi") return clean;
+        }
+        return fromM4 || fromStorage || fromCookie || "vi";
+    }
+
+    let activeLang = detectChosenLoginLang();
+    writeLangCookie(activeLang);
+
+    // Chặn /api/me ghi đè ngược về "vi" nếu ngoài login.html vừa chọn ngôn ngữ khác
+    const nativeFetch = window.fetch.bind(window);
+    let syncedToServer = false;
+
+    window.fetch = async (...args) => {
+        const res = await nativeFetch(...args);
+        try {
+            const url = typeof args[0] === "string" ? args[0] : (args[0]?.url || "");
+            if (url.includes("/api/me") && activeLang && activeLang !== "vi") {
+                const cloned = res.clone();
+                const data = await cloned.json();
+                if (data && data.user) {
+                    data.user.language = activeLang;
+                    data.user.preferredLanguage = activeLang;
+                    if (!syncedToServer) {
+                        syncedToServer = true;
+                        nativeFetch("/api/language", {
+                            method: "POST",
+                            credentials: "include",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ language: activeLang })
+                        }).catch(() => {});
+                    }
+                    return new Response(JSON.stringify(data), {
+                        status: res.status,
+                        statusText: res.statusText,
+                        headers: res.headers
+                    });
+                }
+            }
+        } catch {}
+        return res;
+    };
+
+    // Từ điển sẵn cho các ngôn ngữ phổ biến (không bao giờ ép fallback về tiếng Anh)
+    const QUICK_DICT = {
         en: {
             "Tìm kiếm trên M4 Chat...": "Search M4 Chat...",
             "Tin nhắn": "Messages",
@@ -2020,111 +2081,350 @@
             "Chế độ tối": "Dark mode",
             "Giao diện tối M4 Chat.": "M4 Chat dark theme.",
             "Ngôn ngữ": "Language",
-            "Chọn cờ quốc gia để đổi ngôn ngữ hiển thị.": "Select a country flag to change display language.",
+            "Đồng bộ theo cờ đã chọn ở trang đăng nhập.": "Synced with the flag selected on the login page.",
             "Tải ảnh lên": "Upload image",
             "Chọn khung viền Nitro": "Choose Nitro frame",
             "Âm thanh tin nhắn": "Message sound",
             "Phát âm thanh khi có tin nhắn mới.": "Play sound on new messages.",
+            "Chưa có bạn bè.": "No friends yet.",
+            "Không tìm thấy bạn.": "No friends found.",
+            "Đang hoạt động": "Online",
+            "Nhắn tin": "Message",
+            "Kết bạn": "Add friend",
             "Bình luận": "Comment",
             "Viết bình luận...": "Write a comment...",
             "Đăng lại": "Repost",
             "Chia sẻ": "Share",
-            "Gọi thoại": "Voice call",
-            "Tạo nhóm mới": "Create new group"
+            "Thích": "Like"
         }
     };
 
-    function getLang() {
-        return (window.M4_I18N && window.M4_I18N.getLanguage && window.M4_I18N.getLanguage())
-            || localStorage.getItem("m4_lang")
-            || "vi";
-    }
+    // Tập hợp toàn bộ chuỗi UI tĩnh trong index.html + các thông báo hệ thống của app.js
+    const KNOWN_UI_PHRASES = new Set([
+        "Tìm kiếm trên M4 Chat...", "Ví & M4 Nitro", "Thông báo", "Quay lại khung chat",
+        "Tin nhắn", "Cài đặt", "Tài khoản của bạn", "Thành viên M4 Chat", "KHÁM PHÁ",
+        "Bảng tin", "Story", "Bạn bè", "Nhóm", "Cá nhân", "ỨNG DỤNG",
+        "Tin của bạn bè", "Khoảnh khắc 24h gần đây", "Xem tất cả", "Chưa có tin mới.",
+        "Bạn đang nghĩ gì?", "Ảnh / Video", "Công khai", "Riêng tư", "Đăng bài",
+        "Bài viết mới", "Cập nhật từ cộng đồng", "● Trực tuyến", "Bài viết mới sẽ xuất hiện tại đây.",
+        "Chào mừng đến M4 Chat.", "Huy hiệu & Nitro", "Chỉnh sửa hồ sơ", "Bài viết của tôi",
+        "Tìm username...", "Tìm kiếm", "Danh sách bạn bè", "+ Tạo nhóm", "Viết nhật ký...",
+        "Chọn ảnh hoặc video", "Chỉ mình tôi", "Đăng story", "Tin gần đây", "Đặc quyền",
+        "Huy hiệu tiến hóa & Khung Avatar", "Bảng tin M4 Chat", "M4 Nitro & Ví", "Thêm bạn",
+        "Tìm bạn bè...", "TIN NHẮN RIÊNG", "Đang tải...", "Âm thanh", "Danh sách",
+        "Chọn một người", "Chọn bạn bè để bắt đầu trò chuyện", "Mở Bảng tin M4 Chat",
+        "Chào mừng đến M4 Chat", "Chọn một cuộc trò chuyện ở danh sách để bắt đầu nhắn tin.",
+        "Đang trả lời", "Gửi ảnh", "Nhập tin nhắn...", "Biểu cảm", "Gửi",
+        "Chưa chọn", "GIỚI THIỆU", "Người dùng", "Đang kết nối...", "Từ chối", "Nghe máy",
+        "Tắt / Bật Mic", "Kết thúc cuộc gọi", "Nhập username để gửi lời mời.",
+        "Nhập username...", "Gửi lời mời", "Tài khoản", "Giao diện", "Đăng xuất",
+        "Mở ví số dư, kích hoạt Nitro & chọn khung viền avatar.", "Mở Nitro",
+        "Tên hiển thị của bạn.", "Username mới", "Lưu", "Chế độ tối", "Giao diện tối M4 Chat.",
+        "Ngôn ngữ", "Đồng bộ theo cờ đã chọn ở trang đăng nhập.", "Tải ảnh lên",
+        "Chọn khung viền Nitro", "Âm thanh tin nhắn", "Phát âm thanh khi có tin nhắn mới.",
+        "Chưa có bạn bè.", "Không tìm thấy bạn.", "Không tìm thấy người dùng.",
+        "Đang hoạt động", "Nhắn tin", "Kết bạn", "Đã gửi", "Hủy kết bạn",
+        "Bình luận", "Viết bình luận...", "Đăng lại", "Đã đăng lại", "Chia sẻ", "Thích",
+        "Xóa", "Hủy", "Lưu thay đổi", "Lưu hồ sơ", "Tạo nhóm", "Tạo nhóm mới",
+        "Chưa có bài viết.", "Đang tải bài viết...", "Chưa có tiểu sử.",
+        "Gọi thoại", "Đang đổ chuông...", "Cuộc gọi thoại đến...", "Kết thúc",
+        "Bật mic", "Tắt mic", "Đã tắt mic", "Bật loa", "Tắt loa"
+    ]);
 
-    function translateText(raw, lang) {
-        if (!raw || typeof raw !== "string") return raw;
-        const trimmed = raw.trim();
-        if (!trimmed || lang === "vi") return raw;
-        if (window.M4_I18N && typeof window.M4_I18N.t === "function") {
-            const fromCore = window.M4_I18N.t(trimmed);
-            if (fromCore && fromCore !== trimmed) return raw.replace(trimmed, fromCore);
-        }
-        const pack = INDEX_DICT[lang] || INDEX_DICT.en;
-        if (pack && pack[trimmed]) {
-            return raw.replace(trimmed, pack[trimmed]);
-        }
-        return raw;
-    }
-
-    function translateDomTree(root = document.body) {
+    function collectInitialStaticPhrases(root = document.body) {
         if (!root) return;
-        const lang = getLang();
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        let node;
+        while ((node = walker.nextNode())) {
+            const p = node.parentElement;
+            if (!p || ["SCRIPT", "STYLE", "TEXTAREA"].includes(p.tagName)) continue;
+            const t = node.nodeValue.trim();
+            if (t && t.length > 1 && !/^[●+#\d\s.,!?@:/-]+$/.test(t)) {
+                KNOWN_UI_PHRASES.add(t);
+            }
+        }
+        root.querySelectorAll("input[placeholder], textarea[placeholder], [title]").forEach(el => {
+            const ph = el.getAttribute("placeholder");
+            const ti = el.getAttribute("title");
+            if (ph && ph.trim()) KNOWN_UI_PHRASES.add(ph.trim());
+            if (ti && ti.trim()) KNOWN_UI_PHRASES.add(ti.trim());
+        });
+    }
+
+    function getCache(lang) {
+        try {
+            return JSON.parse(localStorage.getItem(CACHE_PREFIX + lang) || "{}");
+        } catch {
+            return {};
+        }
+    }
+
+    function setCache(lang, obj) {
+        try {
+            localStorage.setItem(CACHE_PREFIX + lang, JSON.stringify(obj));
+        } catch {}
+    }
+
+    function lookupTranslation(trimmed, lang) {
+        if (!trimmed || lang === "vi") return trimmed;
+
+        if (window.M4_I18N && typeof window.M4_I18N.t === "function") {
+            const coreHit = window.M4_I18N.t(trimmed);
+            if (coreHit && coreHit !== trimmed) return coreHit;
+        }
+
+        const base = String(lang).split("-")[0].toLowerCase();
+        const dict = QUICK_DICT[lang] || QUICK_DICT[base];
+        if (dict && dict[trimmed]) return dict[trimmed];
+
+        const cached = getCache(lang);
+        if (cached[trimmed]) return cached[trimmed];
+
+        return null;
+    }
+
+    const pendingQueue = new Set();
+    let translateTimer = null;
+
+    function enqueueTranslation(trimmed, lang) {
+        if (!trimmed || lang === "vi") return;
+        if (!KNOWN_UI_PHRASES.has(trimmed)) return;
+        if (lookupTranslation(trimmed, lang)) return;
+
+        pendingQueue.add(trimmed);
+        clearTimeout(translateTimer);
+        translateTimer = setTimeout(async () => {
+            const batch = Array.from(pendingQueue).slice(0, 35);
+            pendingQueue.clear();
+            if (!batch.length) return;
+
+            const cache = getCache(lang);
+            let updated = false;
+
+            await Promise.all(batch.map(async phrase => {
+                try {
+                    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=vi&tl=${encodeURIComponent(lang)}&dt=t&q=${encodeURIComponent(phrase)}`;
+                    const r = await nativeFetch(url);
+                    const j = await r.json();
+                    const translated = Array.isArray(j?.[0]) ? j[0].map(part => part[0]).join("") : "";
+                    if (translated && translated !== phrase) {
+                        cache[phrase] = translated;
+                        updated = true;
+                    }
+                } catch {}
+            }));
+
+            if (updated) {
+                setCache(lang, cache);
+                applyTranslations(document.body, false);
+            }
+        }, 120);
+    }
+
+    function applyTranslations(root = document.body, allowFetch = true) {
+        if (!root) return;
+        const lang = activeLang;
 
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
         let node;
         while ((node = walker.nextNode())) {
             const p = node.parentElement;
             if (!p || ["SCRIPT", "STYLE", "TEXTAREA"].includes(p.tagName)) continue;
-            if (p.closest("#usernameText, #socialSidebarName, #accountUsername, #channelName, #privateUsername")) continue;
-            if (!node._m4Orig) node._m4Orig = node.nodeValue;
-            const nextVal = lang === "vi" ? node._m4Orig : translateText(node._m4Orig, lang);
-            if (node.nodeValue !== nextVal) node.nodeValue = nextVal;
+            if (p.closest("#login-flag-bar, [data-profile-username], [data-story-author]")) continue;
+
+            if (!node._m4Base) node._m4Base = node.nodeValue;
+            const trimmed = node._m4Base.trim();
+            if (!trimmed) continue;
+
+            if (lang === "vi") {
+                if (node.nodeValue !== node._m4Base) node.nodeValue = node._m4Base;
+                continue;
+            }
+
+            if (!KNOWN_UI_PHRASES.has(trimmed)) continue;
+
+            const tr = lookupTranslation(trimmed, lang);
+            if (tr) {
+                const replaced = node._m4Base.replace(trimmed, tr);
+                if (node.nodeValue !== replaced) node.nodeValue = replaced;
+            } else if (allowFetch) {
+                enqueueTranslation(trimmed, lang);
+            }
         }
 
         root.querySelectorAll?.("input[placeholder], textarea[placeholder]").forEach(el => {
-            if (!el._m4OrigPh) el._m4OrigPh = el.getAttribute("placeholder");
-            el.setAttribute("placeholder", lang === "vi" ? el._m4OrigPh : translateText(el._m4OrigPh, lang));
+            if (el.id === "m4FlagFilterInput") return;
+            if (!el._m4BasePh) el._m4BasePh = el.getAttribute("placeholder") || "";
+            const trimmed = el._m4BasePh.trim();
+            if (!trimmed) return;
+            if (lang === "vi") {
+                el.setAttribute("placeholder", el._m4BasePh);
+                return;
+            }
+            const tr = lookupTranslation(trimmed, lang);
+            if (tr) {
+                el.setAttribute("placeholder", tr);
+            } else if (allowFetch) {
+                KNOWN_UI_PHRASES.add(trimmed);
+                enqueueTranslation(trimmed, lang);
+            }
         });
 
         root.querySelectorAll?.("[title]").forEach(el => {
-            if (!el._m4OrigTitle) el._m4OrigTitle = el.getAttribute("title");
-            el.setAttribute("title", lang === "vi" ? el._m4OrigTitle : translateText(el._m4OrigTitle, lang));
+            if (el.closest("#login-flag-bar")) return;
+            if (!el._m4BaseTitle) el._m4BaseTitle = el.getAttribute("title") || "";
+            const trimmed = el._m4BaseTitle.trim();
+            if (!trimmed) return;
+            if (lang === "vi") {
+                el.setAttribute("title", el._m4BaseTitle);
+                return;
+            }
+            const tr = lookupTranslation(trimmed, lang);
+            if (tr) {
+                el.setAttribute("title", tr);
+            } else if (allowFetch) {
+                KNOWN_UI_PHRASES.add(trimmed);
+                enqueueTranslation(trimmed, lang);
+            }
         });
     }
 
-    function renderSettingsFlags() {
+    function applyPageDirection(lang) {
+        const info = allLanguages.find(x => x.code.toLowerCase() === String(lang).toLowerCase());
+        const base = String(lang).split("-")[0].toLowerCase();
+        document.documentElement.lang = lang;
+        document.documentElement.dir = info?.dir || (["ar", "he", "fa", "ur", "ps", "ku"].includes(base) ? "rtl" : "ltr");
+    }
+
+    function renderFlagPicker(keyword = "") {
         const bar = document.getElementById("login-flag-bar");
         if (!bar) return;
-        const current = getLang();
-        bar.innerHTML = FLAGS.map(f => `
-            <button
-                type="button"
-                class="flag-btn ${f.code === current ? "active" : ""}"
-                title="${f.name}"
-                onclick="window.M4_I18N.setLanguage('${f.code}', true)"
+        const current = activeLang.toLowerCase();
+        const q = keyword.trim().toLowerCase();
+
+        const filtered = allLanguages.filter(item =>
+            !q ||
+            item.code.toLowerCase().includes(q) ||
+            item.name.toLowerCase().includes(q) ||
+            item.nativeName.toLowerCase().includes(q)
+        );
+
+        bar.innerHTML = `
+            <input
+                id="m4FlagFilterInput"
+                type="search"
+                value="${keyword.replace(/"/g, "&quot;")}"
+                placeholder="Tìm 100 ngôn ngữ (vi, en, ja, ko, zh, th, km...)"
+                style="width:100%;height:32px;margin-bottom:8px;padding:0 10px;border-radius:6px;border:1px solid var(--m4-border);background:var(--m4-bg-surface);color:var(--m4-text);font-size:12.5px;"
             >
-                <img src="https://flagcdn.com/w40/${f.country}.png" alt="${f.code}" loading="lazy">
-            </button>
-        `).join("");
+            <div style="display:flex;flex-wrap:wrap;gap:6px;max-height:165px;overflow-y:auto;width:100%;padding:2px;">
+                ${filtered.map(item => `
+                    <button
+                        type="button"
+                        class="flag-btn ${item.code.toLowerCase() === current ? "active" : ""}"
+                        title="${item.nativeName} (${item.code})"
+                        data-lang="${item.code}"
+                    >
+                        <img src="${item.logoUrl}" alt="${item.code}" loading="lazy">
+                    </button>
+                `).join("")}
+            </div>
+        `;
+
+        const input = document.getElementById("m4FlagFilterInput");
+        if (input) {
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
+            input.addEventListener("input", e => renderFlagPicker(e.target.value));
+        }
+
+        bar.querySelectorAll("[data-lang]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const next = btn.getAttribute("data-lang");
+                setGlobalLanguage(next, true);
+            });
+        });
     }
 
-    if (window.M4_I18N && typeof window.M4_I18N.setLanguage === "function") {
-        const origSetLanguage = window.M4_I18N.setLanguage.bind(window.M4_I18N);
-        window.M4_I18N.setLanguage = function (lang, syncServer = true) {
-            localStorage.setItem("m4_lang", lang);
-            document.cookie = `m4_lang=${encodeURIComponent(lang)}; path=/; max-age=31536000; SameSite=Lax`;
-            const res = origSetLanguage(lang, syncServer);
-            translateDomTree(document.body);
-            renderSettingsFlags();
-            return res;
-        };
+    const origCoreSetLang = window.M4_I18N && typeof window.M4_I18N.setLanguage === "function"
+        ? window.M4_I18N.setLanguage.bind(window.M4_I18N)
+        : null;
+
+    function setGlobalLanguage(lang, syncServer = true) {
+        if (!lang) return;
+        activeLang = lang;
+        writeLangCookie(lang);
+        applyPageDirection(lang);
+
+        if (origCoreSetLang) {
+            try { origCoreSetLang(lang, false); } catch {}
+        }
+
+        applyTranslations(document.body, true);
+        renderFlagPicker();
+
+        if (syncServer) {
+            nativeFetch("/api/language", {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ language: lang })
+            }).catch(() => {});
+        }
     }
 
-    const obs = new MutationObserver(mutations => {
-        if (getLang() === "vi") return;
+    // Đồng bộ wrapper với window.M4_I18N để mọi hàm gọi setLanguage đều chạy qua đây
+    window.M4_I18N = window.M4_I18N || {};
+    window.M4_I18N.getLanguage = () => activeLang;
+    window.M4_I18N.setLanguage = (lang, syncServer = true) => {
+        // Nếu app.js cố ép về "vi" trong khi ngoài login.html vừa chọn ngôn ngữ khác thì giữ nguyên ngôn ngữ đã chọn
+        if (lang === "vi" && activeLang !== "vi" && syncServer === false) {
+            applyTranslations(document.body, true);
+            return;
+        }
+        setGlobalLanguage(lang, syncServer);
+    };
+
+    async function fetch100Languages() {
+        try {
+            const res = await nativeFetch("/api/languages", { credentials: "include" });
+            const data = await res.json();
+            if (Array.isArray(data?.languages)) {
+                allLanguages = data.languages;
+                applyPageDirection(activeLang);
+                renderFlagPicker();
+            }
+        } catch {}
+    }
+
+    const domObserver = new MutationObserver(mutations => {
+        if (activeLang === "vi") return;
         for (const m of mutations) {
-            m.addedNodes.forEach(n => {
-                if (n.nodeType === 1) translateDomTree(n);
+            m.addedNodes.forEach(node => {
+                if (node.nodeType === 1) applyTranslations(node, true);
             });
         }
     });
 
-    window.addEventListener("DOMContentLoaded", () => {
-        renderSettingsFlags();
-        translateDomTree(document.body);
-        obs.observe(document.body, { childList: true, subtree: true });
-    });
+    function initSync() {
+        collectInitialStaticPhrases(document.body);
+        applyPageDirection(activeLang);
+        if (origCoreSetLang && activeLang !== "vi") {
+            try { origCoreSetLang(activeLang, false); } catch {}
+        }
+        applyTranslations(document.body, true);
+        fetch100Languages();
+        domObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", initSync);
+    } else {
+        initSync();
+    }
 })();
 </script>
+
 <script src="/app.js"></script>
 
 <script>
