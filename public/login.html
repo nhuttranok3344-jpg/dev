@@ -8,8 +8,61 @@
   <link rel="icon" href="https://files.catbox.moe/w6bjo8.png">
   <link rel="stylesheet" href="/login.css">
   <style>
+    .lang-bar-box {
+      margin-top: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      cursor: pointer;
+      transition: border-color 0.2s ease, background 0.2s ease;
+    }
+    .lang-bar-box:hover {
+      border-color: #3b82f6;
+      background: rgba(59, 130, 246, 0.08);
+    }
+    .lang-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+    .lang-bar-flag {
+      width: 24px;
+      height: 17px;
+      border-radius: 3px;
+      object-fit: cover;
+      flex-shrink: 0;
+      box-shadow: 0 1px 4px rgba(0,0,0,.4);
+    }
+    .lang-bar-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .lang-bar-text strong {
+      font-size: 13px;
+      color: #f4f4f5;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .lang-bar-text small {
+      font-size: 11px;
+      color: #a1a1aa;
+    }
+    .lang-bar-arrow {
+      font-size: 12px;
+      color: #a1a1aa;
+      flex-shrink: 0;
+    }
+
     .server-select-box {
-      margin-top: 14px;
+      margin-top: 10px;
       padding: 10px 12px;
       border-radius: 12px;
       border: 1px solid rgba(255, 255, 255, 0.12);
@@ -41,13 +94,8 @@
       background: #4ade80;
       box-shadow: 0 0 8px rgba(74, 222, 128, 0.7);
     }
-    .server-select-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
     .server-select-control {
-      flex: 1;
+      width: 100%;
       height: 36px;
       padding: 0 10px;
       border-radius: 8px;
@@ -62,20 +110,128 @@
     .server-select-control:focus {
       border-color: #3b82f6;
     }
-    .server-custom-input {
+
+    /* 100 Languages Modal */
+    .m4-lang-modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      background: rgba(0, 0, 0, 0.76);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .m4-lang-modal-overlay.open {
+      display: flex;
+    }
+    .m4-lang-modal {
       width: 100%;
-      height: 34px;
-      padding: 0 10px;
+      max-width: 720px;
+      max-height: 86vh;
+      background: #111114;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      color: #f4f4f5;
+    }
+    .m4-lang-modal-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .m4-lang-modal-head h3 {
+      margin: 0;
+      font-size: 16px;
+    }
+    .m4-lang-modal-close {
+      width: 32px;
+      height: 32px;
       border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: #18181c;
+      color: #f4f4f5;
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .m4-lang-search-wrap {
+      padding: 12px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .m4-lang-search {
+      width: 100%;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 10px;
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: #09090b;
       color: #f4f4f5;
-      font-size: 12.5px;
+      font-size: 13.5px;
       box-sizing: border-box;
       outline: none;
     }
-    .server-custom-input.hidden {
-      display: none;
+    .m4-lang-search:focus {
+      border-color: #3b82f6;
+    }
+    .m4-lang-grid {
+      padding: 14px 18px;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      gap: 8px;
+    }
+    .m4-lang-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: #18181c;
+      color: #f4f4f5;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .m4-lang-item:hover {
+      border-color: #3b82f6;
+      background: rgba(59, 130, 246, 0.12);
+    }
+    .m4-lang-item.active {
+      border-color: #3b82f6;
+      background: rgba(59, 130, 246, 0.22);
+    }
+    .m4-lang-item img {
+      width: 26px;
+      height: 18px;
+      border-radius: 3px;
+      object-fit: cover;
+      flex-shrink: 0;
+    }
+    .m4-lang-item-info {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .m4-lang-item-info strong {
+      font-size: 13px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .m4-lang-item-info small {
+      font-size: 11px;
+      color: #a1a1aa;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
   </style>
 </head>
@@ -137,30 +293,28 @@
           <a href="/register.html">Tạo tài khoản</a>
         </div>
 
+        <!-- Nút chọn 100 ngôn ngữ & 100 quốc gia -->
+        <button id="openLoginLangBtn" class="lang-bar-box" type="button" title="Chọn 100 ngôn ngữ">
+          <span class="lang-bar-left">
+            <img id="loginLangFlag" class="lang-bar-flag" src="https://flagcdn.com/w80/vn.png" alt="VN">
+            <span class="lang-bar-text">
+              <strong id="loginLangName">Tiếng Việt (Vietnam)</strong>
+              <small>Nhấn để chọn 100 ngôn ngữ &amp; quốc gia</small>
+            </span>
+          </span>
+          <span class="lang-bar-arrow">▼</span>
+        </button>
+
+        <!-- Nút chọn Server theo quốc gia ở dưới -->
         <div class="server-select-box" id="serverSelectorBox">
           <div class="server-select-header">
-            <span>Chọn Server kết nối</span>
+            <span>Chọn Server (100 quốc gia)</span>
             <span class="server-status-pill" id="serverStatusPill">
               <span class="server-status-dot"></span>
               <span id="serverStatusText">Sẵn sàng</span>
             </span>
           </div>
-          <div class="server-select-row">
-            <select id="serverSelect" class="server-select-control" aria-label="Chọn Server">
-              <option value="">🌐 Server Chính (Mặc định)</option>
-              <option value="vn-1">🇻🇳 Server Việt Nam 1</option>
-              <option value="vn-2">🇻🇳 Server Việt Nam 2</option>
-              <option value="sg-1">🇸🇬 Server Singapore</option>
-              <option value="custom">⚙️ Nhập địa chỉ server khác...</option>
-            </select>
-          </div>
-          <input
-            id="customServerInput"
-            class="server-custom-input hidden"
-            type="url"
-            placeholder="https://ten-server-cua-ban.com"
-            autocomplete="off"
-          >
+          <select id="serverSelect" class="server-select-control" aria-label="Chọn Server 100 quốc gia"></select>
         </div>
 
         <div class="security-note">
@@ -180,45 +334,346 @@
     </footer>
   </div>
 
+  <!-- Modal 100 ngôn ngữ -->
+  <div id="loginLangModal" class="m4-lang-modal-overlay">
+    <div class="m4-lang-modal">
+      <div class="m4-lang-modal-head">
+        <h3>Chọn ngôn ngữ &amp; Quốc gia (100 ngôn ngữ)</h3>
+        <button id="closeLoginLangModal" class="m4-lang-modal-close" type="button">×</button>
+      </div>
+      <div class="m4-lang-search-wrap">
+        <input id="loginLangSearch" class="m4-lang-search" type="search" placeholder="Tìm ngôn ngữ hoặc quốc gia (VD: English, Japan, Việt Nam...)">
+      </div>
+      <div id="loginLangGrid" class="m4-lang-grid"></div>
+    </div>
+  </div>
+
   <script>
     (() => {
-      const serverSelect = document.getElementById("serverSelect");
-      const customInput = document.getElementById("customServerInput");
-      const statusText = document.getElementById("serverStatusText");
-      if (!serverSelect) return;
+      const LANGUAGES_100 = [
+        { code: "vi", name: "Tiếng Việt", englishName: "Vietnamese", country: "Vietnam", countryCode: "VN", flag: "🇻🇳", dir: "ltr" },
+        { code: "en", name: "English", englishName: "English", country: "United States", countryCode: "US", flag: "🇺🇸", dir: "ltr" },
+        { code: "en-GB", name: "English (UK)", englishName: "English (UK)", country: "United Kingdom", countryCode: "GB", flag: "🇬🇧", dir: "ltr" },
+        { code: "zh-CN", name: "简体中文", englishName: "Chinese (Simplified)", country: "China", countryCode: "CN", flag: "🇨🇳", dir: "ltr" },
+        { code: "zh-TW", name: "繁體中文", englishName: "Chinese (Traditional)", country: "Taiwan", countryCode: "TW", flag: "🇹🇼", dir: "ltr" },
+        { code: "ja", name: "日本語", englishName: "Japanese", country: "Japan", countryCode: "JP", flag: "🇯🇵", dir: "ltr" },
+        { code: "ko", name: "한국어", englishName: "Korean", country: "South Korea", countryCode: "KR", flag: "🇰🇷", dir: "ltr" },
+        { code: "fr", name: "Français", englishName: "French", country: "France", countryCode: "FR", flag: "🇫🇷", dir: "ltr" },
+        { code: "de", name: "Deutsch", englishName: "German", country: "Germany", countryCode: "DE", flag: "🇩🇪", dir: "ltr" },
+        { code: "es", name: "Español", englishName: "Spanish", country: "Spain", countryCode: "ES", flag: "🇪🇸", dir: "ltr" },
+        { code: "pt", name: "Português", englishName: "Portuguese", country: "Portugal", countryCode: "PT", flag: "🇵🇹", dir: "ltr" },
+        { code: "pt-BR", name: "Português (Brasil)", englishName: "Portuguese (Brazil)", country: "Brazil", countryCode: "BR", flag: "🇧🇷", dir: "ltr" },
+        { code: "ru", name: "Русский", englishName: "Russian", country: "Russia", countryCode: "RU", flag: "🇷🇺", dir: "ltr" },
+        { code: "ar", name: "العربية", englishName: "Arabic", country: "Saudi Arabia", countryCode: "SA", flag: "🇸🇦", dir: "rtl" },
+        { code: "hi", name: "हिन्दी", englishName: "Hindi", country: "India", countryCode: "IN", flag: "🇮🇳", dir: "ltr" },
+        { code: "th", name: "ไทย", englishName: "Thai", country: "Thailand", countryCode: "TH", flag: "🇹🇭", dir: "ltr" },
+        { code: "id", name: "Bahasa Indonesia", englishName: "Indonesian", country: "Indonesia", countryCode: "ID", flag: "🇮🇩", dir: "ltr" },
+        { code: "ms", name: "Bahasa Melayu", englishName: "Malay", country: "Malaysia", countryCode: "MY", flag: "🇲🇾", dir: "ltr" },
+        { code: "tl", name: "Filipino", englishName: "Filipino", country: "Philippines", countryCode: "PH", flag: "🇵🇭", dir: "ltr" },
+        { code: "it", name: "Italiano", englishName: "Italian", country: "Italy", countryCode: "IT", flag: "🇮🇹", dir: "ltr" },
+        { code: "nl", name: "Nederlands", englishName: "Dutch", country: "Netherlands", countryCode: "NL", flag: "🇳🇱", dir: "ltr" },
+        { code: "pl", name: "Polski", englishName: "Polish", country: "Poland", countryCode: "PL", flag: "🇵🇱", dir: "ltr" },
+        { code: "tr", name: "Türkçe", englishName: "Turkish", country: "Turkey", countryCode: "TR", flag: "🇹🇷", dir: "ltr" },
+        { code: "uk", name: "Українська", englishName: "Ukrainian", country: "Ukraine", countryCode: "UA", flag: "🇺🇦", dir: "ltr" },
+        { code: "sv", name: "Svenska", englishName: "Swedish", country: "Sweden", countryCode: "SE", flag: "🇸🇪", dir: "ltr" },
+        { code: "no", name: "Norsk", englishName: "Norwegian", country: "Norway", countryCode: "NO", flag: "🇳🇴", dir: "ltr" },
+        { code: "da", name: "Dansk", englishName: "Danish", country: "Denmark", countryCode: "DK", flag: "🇩🇰", dir: "ltr" },
+        { code: "fi", name: "Suomi", englishName: "Finnish", country: "Finland", countryCode: "FI", flag: "🇫🇮", dir: "ltr" },
+        { code: "cs", name: "Čeština", englishName: "Czech", country: "Czechia", countryCode: "CZ", flag: "🇨🇿", dir: "ltr" },
+        { code: "el", name: "Ελληνικά", englishName: "Greek", country: "Greece", countryCode: "GR", flag: "🇬🇷", dir: "ltr" },
+        { code: "he", name: "עברית", englishName: "Hebrew", country: "Israel", countryCode: "IL", flag: "🇮🇱", dir: "rtl" },
+        { code: "ro", name: "Română", englishName: "Romanian", country: "Romania", countryCode: "RO", flag: "🇷🇴", dir: "ltr" },
+        { code: "hu", name: "Magyar", englishName: "Hungarian", country: "Hungary", countryCode: "HU", flag: "🇭🇺", dir: "ltr" },
+        { code: "bg", name: "Български", englishName: "Bulgarian", country: "Bulgaria", countryCode: "BG", flag: "🇧🇬", dir: "ltr" },
+        { code: "hr", name: "Hrvatski", englishName: "Croatian", country: "Croatia", countryCode: "HR", flag: "🇭🇷", dir: "ltr" },
+        { code: "sk", name: "Slovenčina", englishName: "Slovak", country: "Slovakia", countryCode: "SK", flag: "🇸🇰", dir: "ltr" },
+        { code: "sl", name: "Slovenščina", englishName: "Slovenian", country: "Slovenia", countryCode: "SI", flag: "🇸🇮", dir: "ltr" },
+        { code: "sr", name: "Српски", englishName: "Serbian", country: "Serbia", countryCode: "RS", flag: "🇷🇸", dir: "ltr" },
+        { code: "lt", name: "Lietuvių", englishName: "Lithuanian", country: "Lithuania", countryCode: "LT", flag: "🇱🇹", dir: "ltr" },
+        { code: "lv", name: "Latviešu", englishName: "Latvian", country: "Latvia", countryCode: "LV", flag: "🇱🇻", dir: "ltr" },
+        { code: "et", name: "Eesti", englishName: "Estonian", country: "Estonia", countryCode: "EE", flag: "🇪🇪", dir: "ltr" },
+        { code: "is", name: "Íslenska", englishName: "Icelandic", country: "Iceland", countryCode: "IS", flag: "🇮🇸", dir: "ltr" },
+        { code: "ga", name: "Gaeilge", englishName: "Irish", country: "Ireland", countryCode: "IE", flag: "🇮🇪", dir: "ltr" },
+        { code: "mt", name: "Malti", englishName: "Maltese", country: "Malta", countryCode: "MT", flag: "🇲🇹", dir: "ltr" },
+        { code: "sq", name: "Shqip", englishName: "Albanian", country: "Albania", countryCode: "AL", flag: "🇦🇱", dir: "ltr" },
+        { code: "mk", name: "Македонски", englishName: "Macedonian", country: "North Macedonia", countryCode: "MK", flag: "🇲🇰", dir: "ltr" },
+        { code: "bs", name: "Bosanski", englishName: "Bosnian", country: "Bosnia and Herzegovina", countryCode: "BA", flag: "🇧🇦", dir: "ltr" },
+        { code: "ka", name: "ქართული", englishName: "Georgian", country: "Georgia", countryCode: "GE", flag: "🇬🇪", dir: "ltr" },
+        { code: "hy", name: "Հայերեն", englishName: "Armenian", country: "Armenia", countryCode: "AM", flag: "🇦🇲", dir: "ltr" },
+        { code: "az", name: "Azərbaycan", englishName: "Azerbaijani", country: "Azerbaijan", countryCode: "AZ", flag: "🇦🇿", dir: "ltr" },
+        { code: "kk", name: "Қазақша", englishName: "Kazakh", country: "Kazakhstan", countryCode: "KZ", flag: "🇰🇿", dir: "ltr" },
+        { code: "uz", name: "Oʻzbekcha", englishName: "Uzbek", country: "Uzbekistan", countryCode: "UZ", flag: "🇺🇿", dir: "ltr" },
+        { code: "ky", name: "Кыргызча", englishName: "Kyrgyz", country: "Kyrgyzstan", countryCode: "KG", flag: "🇰🇬", dir: "ltr" },
+        { code: "tg", name: "Тоҷикӣ", englishName: "Tajik", country: "Tajikistan", countryCode: "TJ", flag: "🇹🇯", dir: "ltr" },
+        { code: "tk", name: "Türkmençe", englishName: "Turkmen", country: "Turkmenistan", countryCode: "TM", flag: "🇹🇲", dir: "ltr" },
+        { code: "mn", name: "Монгол", englishName: "Mongolian", country: "Mongolia", countryCode: "MN", flag: "🇲🇳", dir: "ltr" },
+        { code: "ne", name: "नेपाली", englishName: "Nepali", country: "Nepal", countryCode: "NP", flag: "🇳🇵", dir: "ltr" },
+        { code: "si", name: "සිංහල", englishName: "Sinhala", country: "Sri Lanka", countryCode: "LK", flag: "🇱🇰", dir: "ltr" },
+        { code: "bn", name: "বাংলা", englishName: "Bengali", country: "Bangladesh", countryCode: "BD", flag: "🇧🇩", dir: "ltr" },
+        { code: "pa", name: "ਪੰਜਾਬੀ", englishName: "Punjabi", country: "Pakistan", countryCode: "PK", flag: "🇵🇰", dir: "ltr" },
+        { code: "ur", name: "اردو", englishName: "Urdu", country: "Pakistan", countryCode: "PK", flag: "🇵🇰", dir: "rtl" },
+        { code: "fa", name: "فارسی", englishName: "Persian", country: "Iran", countryCode: "IR", flag: "🇮🇷", dir: "rtl" },
+        { code: "ps", name: "پښتو", englishName: "Pashto", country: "Afghanistan", countryCode: "AF", flag: "🇦🇫", dir: "rtl" },
+        { code: "ta", name: "தமிழ்", englishName: "Tamil", country: "Singapore", countryCode: "SG", flag: "🇸🇬", dir: "ltr" },
+        { code: "my", name: "မြန်မာ", englishName: "Burmese", country: "Myanmar", countryCode: "MM", flag: "🇲🇲", dir: "ltr" },
+        { code: "km", name: "ខ្មែរ", englishName: "Khmer", country: "Cambodia", countryCode: "KH", flag: "🇰🇭", dir: "ltr" },
+        { code: "lo", name: "ລາວ", englishName: "Lao", country: "Laos", countryCode: "LA", flag: "🇱🇦", dir: "ltr" },
+        { code: "sw", name: "Kiswahili", englishName: "Swahili", country: "Kenya", countryCode: "KE", flag: "🇰🇪", dir: "ltr" },
+        { code: "am", name: "አማርኛ", englishName: "Amharic", country: "Ethiopia", countryCode: "ET", flag: "🇪🇹", dir: "ltr" },
+        { code: "so", name: "Soomaali", englishName: "Somali", country: "Somalia", countryCode: "SO", flag: "🇸🇴", dir: "ltr" },
+        { code: "yo", name: "Yorùbá", englishName: "Yoruba", country: "Nigeria", countryCode: "NG", flag: "🇳🇬", dir: "ltr" },
+        { code: "ha", name: "Hausa", englishName: "Hausa", country: "Niger", countryCode: "NE", flag: "🇳🇪", dir: "ltr" },
+        { code: "zu", name: "isiZulu", englishName: "Zulu", country: "South Africa", countryCode: "ZA", flag: "🇿🇦", dir: "ltr" },
+        { code: "af", name: "Afrikaans", englishName: "Afrikaans", country: "Namibia", countryCode: "NA", flag: "🇳🇦", dir: "ltr" },
+        { code: "mg", name: "Malagasy", englishName: "Malagasy", country: "Madagascar", countryCode: "MG", flag: "🇲🇬", dir: "ltr" },
+        { code: "rw", name: "Kinyarwanda", englishName: "Kinyarwanda", country: "Rwanda", countryCode: "RW", flag: "🇷🇼", dir: "ltr" },
+        { code: "sn", name: "chiShona", englishName: "Shona", country: "Zimbabwe", countryCode: "ZW", flag: "🇿🇼", dir: "ltr" },
+        { code: "be", name: "Беларуская", englishName: "Belarusian", country: "Belarus", countryCode: "BY", flag: "🇧🇾", dir: "ltr" },
+        { code: "ca", name: "Català", englishName: "Catalan", country: "Andorra", countryCode: "AD", flag: "🇦🇩", dir: "ltr" },
+        { code: "lb", name: "Lëtzebuergesch", englishName: "Luxembourgish", country: "Luxembourg", countryCode: "LU", flag: "🇱🇺", dir: "ltr" },
+        { code: "mi", name: "Te Reo Māori", englishName: "Maori", country: "New Zealand", countryCode: "NZ", flag: "🇳🇿", dir: "ltr" },
+        { code: "sm", name: "Gagana Samoa", englishName: "Samoan", country: "Samoa", countryCode: "WS", flag: "🇼🇸", dir: "ltr" },
+        { code: "fj", name: "Vosa Vakaviti", englishName: "Fijian", country: "Fiji", countryCode: "FJ", flag: "🇫🇯", dir: "ltr" },
+        { code: "to", name: "Lea Fakatonga", englishName: "Tongan", country: "Tonga", countryCode: "TO", flag: "🇹🇴", dir: "ltr" },
+        { code: "ht", name: "Kreyòl Ayisyen", englishName: "Haitian Creole", country: "Haiti", countryCode: "HT", flag: "🇭🇹", dir: "ltr" },
+        { code: "qu", name: "Runasimi", englishName: "Quechua", country: "Peru", countryCode: "PE", flag: "🇵🇪", dir: "ltr" },
+        { code: "gn", name: "Avañe'ẽ", englishName: "Guarani", country: "Paraguay", countryCode: "PY", flag: "🇵🇾", dir: "ltr" },
+        { code: "es-MX", name: "Español (México)", englishName: "Spanish (Mexico)", country: "Mexico", countryCode: "MX", flag: "🇲🇽", dir: "ltr" },
+        { code: "es-AR", name: "Español (Argentina)", englishName: "Spanish (Argentina)", country: "Argentina", countryCode: "AR", flag: "🇦🇷", dir: "ltr" },
+        { code: "es-CO", name: "Español (Colombia)", englishName: "Spanish (Colombia)", country: "Colombia", countryCode: "CO", flag: "🇨🇴", dir: "ltr" },
+        { code: "fr-CA", name: "Français (Canada)", englishName: "French (Canada)", country: "Canada", countryCode: "CA", flag: "🇨🇦", dir: "ltr" },
+        { code: "de-CH", name: "Deutsch (Schweiz)", englishName: "German (Switzerland)", country: "Switzerland", countryCode: "CH", flag: "🇨🇭", dir: "ltr" },
+        { code: "de-AT", name: "Deutsch (Österreich)", englishName: "German (Austria)", country: "Austria", countryCode: "AT", flag: "🇦🇹", dir: "ltr" },
+        { code: "fr-BE", name: "Français (Belgique)", englishName: "French (Belgium)", country: "Belgium", countryCode: "BE", flag: "🇧🇪", dir: "ltr" },
+        { code: "ar-EG", name: "العربية (مصر)", englishName: "Arabic (Egypt)", country: "Egypt", countryCode: "EG", flag: "🇪🇬", dir: "rtl" },
+        { code: "ar-AE", name: "العربية (الإمارات)", englishName: "Arabic (UAE)", country: "United Arab Emirates", countryCode: "AE", flag: "🇦🇪", dir: "rtl" },
+        { code: "ar-MA", name: "العربية (المغرب)", englishName: "Arabic (Morocco)", country: "Morocco", countryCode: "MA", flag: "🇲🇦", dir: "rtl" },
+        { code: "en-AU", name: "English (Australia)", englishName: "English (Australia)", country: "Australia", countryCode: "AU", flag: "🇦🇺", dir: "ltr" },
+        { code: "zh-HK", name: "粵語 (香港)", englishName: "Cantonese (Hong Kong)", country: "Hong Kong", countryCode: "HK", flag: "🇭🇰", dir: "ltr" },
+        { code: "dz", name: "རྫོང་ཁ", englishName: "Dzongkha", country: "Bhutan", countryCode: "BT", flag: "🇧🇹", dir: "ltr" }
+      ].map(item => ({
+        ...item,
+        flagUrl: `https://flagcdn.com/w80/${item.countryCode.toLowerCase()}.png`
+      }));
 
-      const STORAGE_KEY = "m4_selected_server";
-      const CUSTOM_KEY = "m4_custom_server_url";
+      const UNIQUE_SERVERS = Array.from(
+        new Map(LANGUAGES_100.map(item => [item.countryCode, item])).values()
+      );
 
-      const saved = localStorage.getItem(STORAGE_KEY) || "";
-      const savedCustom = localStorage.getItem(CUSTOM_KEY) || "";
+      const STORAGE_LANG = "m4_lang";
+      const STORAGE_SERVER = "m4_selected_server";
+      let currentLang = localStorage.getItem(STORAGE_LANG) || "vi";
+      if (!LANGUAGES_100.some(l => l.code === currentLang)) currentLang = "vi";
 
-      if (saved) serverSelect.value = saved;
-      if (savedCustom && customInput) customInput.value = savedCustom;
-
-      function syncServerUI() {
-        const val = serverSelect.value;
-        localStorage.setItem(STORAGE_KEY, val);
-        if (customInput) {
-          customInput.classList.toggle("hidden", val !== "custom");
-        }
-        if (statusText) {
-          statusText.textContent = val === "custom"
-            ? (customInput?.value?.trim() ? "Server tùy chỉnh" : "Chưa nhập URL")
-            : "Sẵn sàng";
-        }
+      function getSelectedServerCode() {
+        const saved = localStorage.getItem(STORAGE_SERVER) || UNIQUE_SERVERS[0].countryCode;
+        return UNIQUE_SERVERS.some(s => s.countryCode === saved) ? saved : UNIQUE_SERVERS[0].countryCode;
       }
 
-      serverSelect.addEventListener("change", syncServerUI);
-      customInput?.addEventListener("input", () => {
-        localStorage.setItem(CUSTOM_KEY, customInput.value.trim());
-        syncServerUI();
-      });
+      // Hook fetch để tự động gửi kèm language & server khi đăng nhập/đăng ký
+      const origFetch = window.fetch;
+      window.fetch = function (input, init) {
+        try {
+          const url = typeof input === "string" ? input : input?.url || "";
+          if ((url.includes("/api/login") || url.includes("/api/register")) && init && typeof init.body === "string") {
+            const parsed = JSON.parse(init.body);
+            if (parsed && typeof parsed === "object") {
+              let changed = false;
+              if (!parsed.language) {
+                parsed.language = currentLang;
+                changed = true;
+              }
+              if (!parsed.server) {
+                parsed.server = getSelectedServerCode();
+                changed = true;
+              }
+              if (changed) {
+                init = { ...init, body: JSON.stringify(parsed) };
+              }
+            }
+          }
+        } catch {}
+        return origFetch.call(this, input, init);
+      };
 
-      syncServerUI();
+      function getFlagUrl(lang) {
+        return `https://flagcdn.com/w80/${String(lang.countryCode || "vn").toLowerCase()}.png`;
+      }
+
+      const openBtn = document.getElementById("openLoginLangBtn");
+      const modal = document.getElementById("loginLangModal");
+      const closeBtn = document.getElementById("closeLoginLangModal");
+      const searchInput = document.getElementById("loginLangSearch");
+      const grid = document.getElementById("loginLangGrid");
+      const barFlag = document.getElementById("loginLangFlag");
+      const barName = document.getElementById("loginLangName");
+
+      function updateBar() {
+        const lang = LANGUAGES_100.find(l => l.code === currentLang) || LANGUAGES_100[0];
+        if (barFlag) {
+          barFlag.src = getFlagUrl(lang);
+          barFlag.alt = lang.countryCode;
+        }
+        if (barName) {
+          barName.textContent = `${lang.name} (${lang.country})`;
+        }
+        document.documentElement.lang = lang.code;
+        document.documentElement.dir = lang.dir || "ltr";
+      }
+
+      const textOriginals = new WeakMap();
+      const attrOriginals = new WeakMap();
+
+      async function translateBatch(texts, targetLang) {
+        if (!texts.length || targetLang === "vi") return texts;
+        const cacheKey = `m4_i18n_cache_${targetLang}`;
+        let cache = {};
+        try { cache = JSON.parse(localStorage.getItem(cacheKey) || "{}"); } catch {}
+
+        const missing = texts.filter(t => !cache[t]);
+        if (missing.length) {
+          const sep = " ||| ";
+          for (let i = 0; i < missing.length; i += 25) {
+            const chunk = missing.slice(i, i + 25);
+            try {
+              const q = encodeURIComponent(chunk.join(sep));
+              const resp = await origFetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=vi&tl=${encodeURIComponent(targetLang)}&dt=t&q=${q}`);
+              if (resp.ok) {
+                const data = await resp.json();
+                const translated = (data?.[0] || []).map(x => x?.[0] || "").join("");
+                const parts = translated.split(/\s*\|\|\|\s*/);
+                chunk.forEach((src, idx) => {
+                  if (parts[idx]) cache[src] = parts[idx].trim();
+                });
+              }
+            } catch {}
+          }
+          try { localStorage.setItem(cacheKey, JSON.stringify(cache)); } catch {}
+        }
+        return texts.map(t => cache[t] || t);
+      }
+
+      async function applyLoginTranslation(targetLang) {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+        const nodes = [];
+        let node;
+        while ((node = walker.nextNode())) {
+          const parent = node.parentElement;
+          if (!parent || parent.closest("#loginLangModal") || ["SCRIPT", "STYLE"].includes(parent.tagName)) continue;
+          const raw = textOriginals.has(node) ? textOriginals.get(node) : node.nodeValue;
+          if (!raw || !raw.trim() || /^[@•▼×\s]+$/.test(raw)) continue;
+          if (!textOriginals.has(node)) textOriginals.set(node, raw);
+          nodes.push(node);
+        }
+
+        const attrEls = Array.from(document.querySelectorAll("input[placeholder]")).filter(el => !el.closest("#loginLangModal"));
+        attrEls.forEach(el => {
+          if (!attrOriginals.has(el)) attrOriginals.set(el, el.getAttribute("placeholder") || "");
+        });
+
+        if (targetLang === "vi") {
+          nodes.forEach(n => { n.nodeValue = textOriginals.get(n); });
+          attrEls.forEach(el => { el.setAttribute("placeholder", attrOriginals.get(el)); });
+          return;
+        }
+
+        const uniqueTexts = Array.from(new Set([
+          ...nodes.map(n => textOriginals.get(n).trim()),
+          ...attrEls.map(el => attrOriginals.get(el).trim()).filter(Boolean)
+        ]));
+
+        const translatedList = await translateBatch(uniqueTexts, targetLang);
+        const map = new Map(uniqueTexts.map((t, i) => [t, translatedList[i] || t]));
+
+        nodes.forEach(n => {
+          const orig = textOriginals.get(n);
+          const trimmed = orig.trim();
+          const tr = map.get(trimmed);
+          if (tr) n.nodeValue = orig.replace(trimmed, tr);
+        });
+        attrEls.forEach(el => {
+          const orig = attrOriginals.get(el).trim();
+          if (orig && map.get(orig)) el.setAttribute("placeholder", map.get(orig));
+        });
+      }
+
+      function selectLanguage(code) {
+        currentLang = code;
+        localStorage.setItem(STORAGE_LANG, code);
+        document.cookie = `m4_lang=${encodeURIComponent(code)};path=/;max-age=31536000;SameSite=Lax`;
+        updateBar();
+        applyLoginTranslation(code);
+        if (window.M4_I18N && window.M4_I18N.getLanguage() !== code) {
+          window.M4_I18N.setLanguage(code, false);
+        }
+        renderGrid(searchInput?.value || "");
+        modal?.classList.remove("open");
+      }
+
+      function renderGrid(filter = "") {
+        if (!grid) return;
+        const q = String(filter || "").trim().toLowerCase();
+        const list = q
+          ? LANGUAGES_100.filter(l =>
+              l.name.toLowerCase().includes(q) ||
+              l.englishName.toLowerCase().includes(q) ||
+              l.country.toLowerCase().includes(q) ||
+              l.code.toLowerCase().includes(q)
+            )
+          : LANGUAGES_100;
+
+        grid.innerHTML = list.map(l => `
+          <button type="button" class="m4-lang-item ${l.code === currentLang ? "active" : ""}" data-lang-code="${l.code}">
+            <img src="${getFlagUrl(l)}" alt="${l.countryCode}" loading="lazy">
+            <span class="m4-lang-item-info">
+              <strong>${l.name}</strong>
+              <small>${l.country} (${l.code})</small>
+            </span>
+          </button>
+        `).join("");
+
+        grid.querySelectorAll("[data-lang-code]").forEach(btn => {
+          btn.addEventListener("click", () => selectLanguage(btn.dataset.langCode));
+        });
+      }
+
+      openBtn?.addEventListener("click", () => {
+        renderGrid(searchInput?.value || "");
+        modal?.classList.add("open");
+        setTimeout(() => searchInput?.focus(), 50);
+      });
+      closeBtn?.addEventListener("click", () => modal?.classList.remove("open"));
+      modal?.addEventListener("click", e => {
+        if (e.target === modal) modal.classList.remove("open");
+      });
+      searchInput?.addEventListener("input", () => renderGrid(searchInput.value));
+
+      updateBar();
+      if (currentLang !== "vi") applyLoginTranslation(currentLang);
+
+      // Server selector theo quốc gia
+      const serverSelect = document.getElementById("serverSelect");
+      const statusText = document.getElementById("serverStatusText");
+      if (serverSelect) {
+        serverSelect.innerHTML = UNIQUE_SERVERS.map((l, idx) =>
+          `<option value="${l.countryCode}">${l.flag} Server ${l.country} (${l.countryCode})${idx === 0 ? " - Mặc định" : ""}</option>`
+        ).join("");
+        serverSelect.value = getSelectedServerCode();
+
+        const updateServerStatus = () => {
+          const picked = UNIQUE_SERVERS.find(l => l.countryCode === serverSelect.value);
+          if (statusText) {
+            statusText.textContent = picked ? `${picked.countryCode} • Sẵn sàng` : "Sẵn sàng";
+          }
+        };
+        serverSelect.addEventListener("change", () => {
+          localStorage.setItem(STORAGE_SERVER, serverSelect.value);
+          updateServerStatus();
+        });
+        updateServerStatus();
+      }
     })();
   </script>
   <script src="/login.js"></script>
-  <script src="/i18n-100.js"></script>
 </body>
 </html>
