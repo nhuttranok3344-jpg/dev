@@ -1959,7 +1959,6 @@
         } catch {}
     }
 
-    // Lấy chính xác ngôn ngữ đã chọn ở ngoài login.html trước khi app.js kịp chạy
     function detectChosenLoginLang() {
         const fromM4 = window.M4_I18N && typeof window.M4_I18N.getLanguage === "function"
             ? window.M4_I18N.getLanguage()
@@ -1981,7 +1980,7 @@
     let activeLang = detectChosenLoginLang();
     writeLangCookie(activeLang);
 
-    // Chặn /api/me ghi đè ngược về "vi" nếu ngoài login.html vừa chọn ngôn ngữ khác
+    // Giữ nguyên ngôn ngữ đã chọn ngoài login.html, tránh /api/me ép ngược về "vi"
     const nativeFetch = window.fetch.bind(window);
     let syncedToServer = false;
 
@@ -2015,7 +2014,6 @@
         return res;
     };
 
-    // Từ điển sẵn cho các ngôn ngữ phổ biến (không bao giờ ép fallback về tiếng Anh)
     const QUICK_DICT = {
         en: {
             "Tìm kiếm trên M4 Chat...": "Search M4 Chat...",
@@ -2099,7 +2097,6 @@
         }
     };
 
-    // Tập hợp toàn bộ chuỗi UI tĩnh trong index.html + các thông báo hệ thống của app.js
     const KNOWN_UI_PHRASES = new Set([
         "Tìm kiếm trên M4 Chat...", "Ví & M4 Nitro", "Thông báo", "Quay lại khung chat",
         "Tin nhắn", "Cài đặt", "Tài khoản của bạn", "Thành viên M4 Chat", "KHÁM PHÁ",
@@ -2296,6 +2293,7 @@
         document.documentElement.dir = info?.dir || (["ar", "he", "fa", "ur", "ps", "ku"].includes(base) ? "rtl" : "ltr");
     }
 
+    // Dùng đúng item.logoUrl giống login.html để tận dụng cache + fallback emoji nếu lỗi mạng
     function renderFlagPicker(keyword = "") {
         const bar = document.getElementById("login-flag-bar");
         if (!bar) return;
@@ -2325,7 +2323,12 @@
                         title="${item.nativeName} (${item.code})"
                         data-lang="${item.code}"
                     >
-                        <img src="${item.logoUrl}" alt="${item.code}" loading="lazy">
+                        <img
+                            src="${item.logoUrl}"
+                            alt="${item.code}"
+                            onerror="this.style.display='none';this.nextElementSibling.style.display='inline-flex';"
+                        >
+                        <span style="display:none;align-items:center;justify-content:center;font-size:16px;line-height:1;">${item.flag || item.countryCode || item.code}</span>
                     </button>
                 `).join("")}
             </div>
@@ -2373,11 +2376,9 @@
         }
     }
 
-    // Đồng bộ wrapper với window.M4_I18N để mọi hàm gọi setLanguage đều chạy qua đây
     window.M4_I18N = window.M4_I18N || {};
     window.M4_I18N.getLanguage = () => activeLang;
     window.M4_I18N.setLanguage = (lang, syncServer = true) => {
-        // Nếu app.js cố ép về "vi" trong khi ngoài login.html vừa chọn ngôn ngữ khác thì giữ nguyên ngôn ngữ đã chọn
         if (lang === "vi" && activeLang !== "vi" && syncServer === false) {
             applyTranslations(document.body, true);
             return;
@@ -2794,7 +2795,6 @@
             }
         }
 
-        // Chat header & right profile panel
         const activeChatUser = extractPureName(document.getElementById("channelName"));
         if (activeChatUser && activeChatUser !== "Chọn một người") {
             applyFrameToAvatarEl(document.getElementById("chatUserAvatar"), activeChatUser);
@@ -2810,7 +2810,6 @@
             renderProfileBadgeStrip(document.getElementById("privateNitroBadge"), "");
         }
 
-        // Social profile view
         const profileViewUser = extractPureName(document.getElementById("socialProfileName"));
         if (profileViewUser && profileViewUser !== "Tài khoản của bạn") {
             applyFrameToAvatarEl(document.getElementById("socialProfileAvatar"), profileViewUser);
@@ -2820,7 +2819,6 @@
             renderProfileBadgeStrip(document.getElementById("socialProfileNitroBadge"), "");
         }
 
-        // DM friend items
         document.querySelectorAll("#legacyChatApp .dm-user").forEach(btn => {
             const u = btn.dataset?.user || extractPureName(btn.querySelector("strong"));
             if (!u) return;
@@ -2828,7 +2826,6 @@
             applyInlineBadgeToNameEl(btn.querySelector("strong"), u);
         });
 
-        // Social feed posts, comments, stories
         document.querySelectorAll("#socialApp .post-card, #socialApp .social-post-card, #socialApp article").forEach(card => {
             const authorEl = card.querySelector(".post-author, .author-name, strong");
             const avatarEl = card.querySelector(".post-avatar, .social-avatar, .avatar");
