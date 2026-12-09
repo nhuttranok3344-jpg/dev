@@ -63,6 +63,126 @@ const VALID_BADGES = [
     "vip"
 ];
 
+const LANGUAGES_100 = [
+    { code: "vi", name: "Tiếng Việt", englishName: "Vietnamese", country: "Vietnam", countryCode: "VN", flag: "🇻🇳", dir: "ltr" },
+    { code: "en", name: "English", englishName: "English", country: "United States", countryCode: "US", flag: "🇺🇸", dir: "ltr" },
+    { code: "en-GB", name: "English (UK)", englishName: "English (UK)", country: "United Kingdom", countryCode: "GB", flag: "🇬🇧", dir: "ltr" },
+    { code: "zh-CN", name: "简体中文", englishName: "Chinese (Simplified)", country: "China", countryCode: "CN", flag: "🇨🇳", dir: "ltr" },
+    { code: "zh-TW", name: "繁體中文", englishName: "Chinese (Traditional)", country: "Taiwan", countryCode: "TW", flag: "🇹🇼", dir: "ltr" },
+    { code: "ja", name: "日本語", englishName: "Japanese", country: "Japan", countryCode: "JP", flag: "🇯🇵", dir: "ltr" },
+    { code: "ko", name: "한국어", englishName: "Korean", country: "South Korea", countryCode: "KR", flag: "🇰🇷", dir: "ltr" },
+    { code: "fr", name: "Français", englishName: "French", country: "France", countryCode: "FR", flag: "🇫🇷", dir: "ltr" },
+    { code: "de", name: "Deutsch", englishName: "German", country: "Germany", countryCode: "DE", flag: "🇩🇪", dir: "ltr" },
+    { code: "es", name: "Español", englishName: "Spanish", country: "Spain", countryCode: "ES", flag: "🇪🇸", dir: "ltr" },
+    { code: "pt", name: "Português", englishName: "Portuguese", country: "Portugal", countryCode: "PT", flag: "🇵🇹", dir: "ltr" },
+    { code: "pt-BR", name: "Português (Brasil)", englishName: "Portuguese (Brazil)", country: "Brazil", countryCode: "BR", flag: "🇧🇷", dir: "ltr" },
+    { code: "ru", name: "Русский", englishName: "Russian", country: "Russia", countryCode: "RU", flag: "🇷🇺", dir: "ltr" },
+    { code: "ar", name: "العربية", englishName: "Arabic", country: "Saudi Arabia", countryCode: "SA", flag: "🇸🇦", dir: "rtl" },
+    { code: "hi", name: "हिन्दी", englishName: "Hindi", country: "India", countryCode: "IN", flag: "🇮🇳", dir: "ltr" },
+    { code: "th", name: "ไทย", englishName: "Thai", country: "Thailand", countryCode: "TH", flag: "🇹🇭", dir: "ltr" },
+    { code: "id", name: "Bahasa Indonesia", englishName: "Indonesian", country: "Indonesia", countryCode: "ID", flag: "🇮🇩", dir: "ltr" },
+    { code: "ms", name: "Bahasa Melayu", englishName: "Malay", country: "Malaysia", countryCode: "MY", flag: "🇲🇾", dir: "ltr" },
+    { code: "tl", name: "Filipino", englishName: "Filipino", country: "Philippines", countryCode: "PH", flag: "🇵🇭", dir: "ltr" },
+    { code: "it", name: "Italiano", englishName: "Italian", country: "Italy", countryCode: "IT", flag: "🇮🇹", dir: "ltr" },
+    { code: "nl", name: "Nederlands", englishName: "Dutch", country: "Netherlands", countryCode: "NL", flag: "🇳🇱", dir: "ltr" },
+    { code: "pl", name: "Polski", englishName: "Polish", country: "Poland", countryCode: "PL", flag: "🇵🇱", dir: "ltr" },
+    { code: "tr", name: "Türkçe", englishName: "Turkish", country: "Turkey", countryCode: "TR", flag: "🇹🇷", dir: "ltr" },
+    { code: "uk", name: "Українська", englishName: "Ukrainian", country: "Ukraine", countryCode: "UA", flag: "🇺🇦", dir: "ltr" },
+    { code: "sv", name: "Svenska", englishName: "Swedish", country: "Sweden", countryCode: "SE", flag: "🇸🇪", dir: "ltr" },
+    { code: "no", name: "Norsk", englishName: "Norwegian", country: "Norway", countryCode: "NO", flag: "🇳🇴", dir: "ltr" },
+    { code: "da", name: "Dansk", englishName: "Danish", country: "Denmark", countryCode: "DK", flag: "🇩🇰", dir: "ltr" },
+    { code: "fi", name: "Suomi", englishName: "Finnish", country: "Finland", countryCode: "FI", flag: "🇫🇮", dir: "ltr" },
+    { code: "cs", name: "Čeština", englishName: "Czech", country: "Czechia", countryCode: "CZ", flag: "🇨🇿", dir: "ltr" },
+    { code: "el", name: "Ελληνικά", englishName: "Greek", country: "Greece", countryCode: "GR", flag: "🇬🇷", dir: "ltr" },
+    { code: "he", name: "עברית", englishName: "Hebrew", country: "Israel", countryCode: "IL", flag: "🇮🇱", dir: "rtl" },
+    { code: "ro", name: "Română", englishName: "Romanian", country: "Romania", countryCode: "RO", flag: "🇷🇴", dir: "ltr" },
+    { code: "hu", name: "Magyar", englishName: "Hungarian", country: "Hungary", countryCode: "HU", flag: "🇭🇺", dir: "ltr" },
+    { code: "bg", name: "Български", englishName: "Bulgarian", country: "Bulgaria", countryCode: "BG", flag: "🇧🇬", dir: "ltr" },
+    { code: "hr", name: "Hrvatski", englishName: "Croatian", country: "Croatia", countryCode: "HR", flag: "🇭🇷", dir: "ltr" },
+    { code: "sk", name: "Slovenčina", englishName: "Slovak", country: "Slovakia", countryCode: "SK", flag: "🇸🇰", dir: "ltr" },
+    { code: "sl", name: "Slovenščina", englishName: "Slovenian", country: "Slovenia", countryCode: "SI", flag: "🇸🇮", dir: "ltr" },
+    { code: "sr", name: "Српски", englishName: "Serbian", country: "Serbia", countryCode: "RS", flag: "🇷🇸", dir: "ltr" },
+    { code: "lt", name: "Lietuvių", englishName: "Lithuanian", country: "Lithuania", countryCode: "LT", flag: "🇱🇹", dir: "ltr" },
+    { code: "lv", name: "Latviešu", englishName: "Latvian", country: "Latvia", countryCode: "LV", flag: "🇱🇻", dir: "ltr" },
+    { code: "et", name: "Eesti", englishName: "Estonian", country: "Estonia", countryCode: "EE", flag: "🇪🇪", dir: "ltr" },
+    { code: "is", name: "Íslenska", englishName: "Icelandic", country: "Iceland", countryCode: "IS", flag: "🇮🇸", dir: "ltr" },
+    { code: "ga", name: "Gaeilge", englishName: "Irish", country: "Ireland", countryCode: "IE", flag: "🇮🇪", dir: "ltr" },
+    { code: "mt", name: "Malti", englishName: "Maltese", country: "Malta", countryCode: "MT", flag: "🇲🇹", dir: "ltr" },
+    { code: "sq", name: "Shqip", englishName: "Albanian", country: "Albania", countryCode: "AL", flag: "🇦🇱", dir: "ltr" },
+    { code: "mk", name: "Македонски", englishName: "Macedonian", country: "North Macedonia", countryCode: "MK", flag: "🇲🇰", dir: "ltr" },
+    { code: "bs", name: "Bosanski", englishName: "Bosnian", country: "Bosnia and Herzegovina", countryCode: "BA", flag: "🇧🇦", dir: "ltr" },
+    { code: "ka", name: "ქართული", englishName: "Georgian", country: "Georgia", countryCode: "GE", flag: "🇬🇪", dir: "ltr" },
+    { code: "hy", name: "Հայերեն", englishName: "Armenian", country: "Armenia", countryCode: "AM", flag: "🇦🇲", dir: "ltr" },
+    { code: "az", name: "Azərbaycan", englishName: "Azerbaijani", country: "Azerbaijan", countryCode: "AZ", flag: "🇦🇿", dir: "ltr" },
+    { code: "kk", name: "Қазақша", englishName: "Kazakh", country: "Kazakhstan", countryCode: "KZ", flag: "🇰🇿", dir: "ltr" },
+    { code: "uz", name: "Oʻzbekcha", englishName: "Uzbek", country: "Uzbekistan", countryCode: "UZ", flag: "🇺🇿", dir: "ltr" },
+    { code: "ky", name: "Кыргызча", englishName: "Kyrgyz", country: "Kyrgyzstan", countryCode: "KG", flag: "🇰🇬", dir: "ltr" },
+    { code: "tg", name: "Тоҷикӣ", englishName: "Tajik", country: "Tajikistan", countryCode: "TJ", flag: "🇹🇯", dir: "ltr" },
+    { code: "tk", name: "Türkmençe", englishName: "Turkmen", country: "Turkmenistan", countryCode: "TM", flag: "🇹🇲", dir: "ltr" },
+    { code: "mn", name: "Монгол", englishName: "Mongolian", country: "Mongolia", countryCode: "MN", flag: "🇲🇳", dir: "ltr" },
+    { code: "ne", name: "नेपाली", englishName: "Nepali", country: "Nepal", countryCode: "NP", flag: "🇳🇵", dir: "ltr" },
+    { code: "si", name: "සිංහල", englishName: "Sinhala", country: "Sri Lanka", countryCode: "LK", flag: "🇱🇰", dir: "ltr" },
+    { code: "bn", name: "বাংলা", englishName: "Bengali", country: "Bangladesh", countryCode: "BD", flag: "🇧🇩", dir: "ltr" },
+    { code: "pa", name: "ਪੰਜਾਬੀ", englishName: "Punjabi", country: "Pakistan", countryCode: "PK", flag: "🇵🇰", dir: "ltr" },
+    { code: "ur", name: "اردو", englishName: "Urdu", country: "Pakistan", countryCode: "PK", flag: "🇵🇰", dir: "rtl" },
+    { code: "fa", name: "فارسی", englishName: "Persian", country: "Iran", countryCode: "IR", flag: "🇮🇷", dir: "rtl" },
+    { code: "ps", name: "پښتو", englishName: "Pashto", country: "Afghanistan", countryCode: "AF", flag: "🇦🇫", dir: "rtl" },
+    { code: "ta", name: "தமிழ்", englishName: "Tamil", country: "Singapore", countryCode: "SG", flag: "🇸🇬", dir: "ltr" },
+    { code: "my", name: "မြန်မာ", englishName: "Burmese", country: "Myanmar", countryCode: "MM", flag: "🇲🇲", dir: "ltr" },
+    { code: "km", name: "ខ្មែរ", englishName: "Khmer", country: "Cambodia", countryCode: "KH", flag: "🇰🇭", dir: "ltr" },
+    { code: "lo", name: "ລາວ", englishName: "Lao", country: "Laos", countryCode: "LA", flag: "🇱🇦", dir: "ltr" },
+    { code: "sw", name: "Kiswahili", englishName: "Swahili", country: "Kenya", countryCode: "KE", flag: "🇰🇪", dir: "ltr" },
+    { code: "am", name: "አማርኛ", englishName: "Amharic", country: "Ethiopia", countryCode: "ET", flag: "🇪🇹", dir: "ltr" },
+    { code: "so", name: "Soomaali", englishName: "Somali", country: "Somalia", countryCode: "SO", flag: "🇸🇴", dir: "ltr" },
+    { code: "yo", name: "Yorùbá", englishName: "Yoruba", country: "Nigeria", countryCode: "NG", flag: "🇳🇬", dir: "ltr" },
+    { code: "ha", name: "Hausa", englishName: "Hausa", country: "Niger", countryCode: "NE", flag: "🇳🇪", dir: "ltr" },
+    { code: "zu", name: "isiZulu", englishName: "Zulu", country: "South Africa", countryCode: "ZA", flag: "🇿🇦", dir: "ltr" },
+    { code: "af", name: "Afrikaans", englishName: "Afrikaans", country: "Namibia", countryCode: "NA", flag: "🇳🇦", dir: "ltr" },
+    { code: "mg", name: "Malagasy", englishName: "Malagasy", country: "Madagascar", countryCode: "MG", flag: "🇲🇬", dir: "ltr" },
+    { code: "rw", name: "Kinyarwanda", englishName: "Kinyarwanda", country: "Rwanda", countryCode: "RW", flag: "🇷🇼", dir: "ltr" },
+    { code: "sn", name: "chiShona", englishName: "Shona", country: "Zimbabwe", countryCode: "ZW", flag: "🇿🇼", dir: "ltr" },
+    { code: "be", name: "Беларуская", englishName: "Belarusian", country: "Belarus", countryCode: "BY", flag: "🇧🇾", dir: "ltr" },
+    { code: "ca", name: "Català", englishName: "Catalan", country: "Andorra", countryCode: "AD", flag: "🇦🇩", dir: "ltr" },
+    { code: "lb", name: "Lëtzebuergesch", englishName: "Luxembourgish", country: "Luxembourg", countryCode: "LU", flag: "🇱🇺", dir: "ltr" },
+    { code: "mi", name: "Te Reo Māori", englishName: "Maori", country: "New Zealand", countryCode: "NZ", flag: "🇳🇿", dir: "ltr" },
+    { code: "sm", name: "Gagana Samoa", englishName: "Samoan", country: "Samoa", countryCode: "WS", flag: "🇼🇸", dir: "ltr" },
+    { code: "fj", name: "Vosa Vakaviti", englishName: "Fijian", country: "Fiji", countryCode: "FJ", flag: "🇫🇯", dir: "ltr" },
+    { code: "to", name: "Lea Fakatonga", englishName: "Tongan", country: "Tonga", countryCode: "TO", flag: "🇹🇴", dir: "ltr" },
+    { code: "ht", name: "Kreyòl Ayisyen", englishName: "Haitian Creole", country: "Haiti", countryCode: "HT", flag: "🇭🇹", dir: "ltr" },
+    { code: "qu", name: "Runasimi", englishName: "Quechua", country: "Peru", countryCode: "PE", flag: "🇵🇪", dir: "ltr" },
+    { code: "gn", name: "Avañe'ẽ", englishName: "Guarani", country: "Paraguay", countryCode: "PY", flag: "🇵🇾", dir: "ltr" },
+    { code: "es-MX", name: "Español (México)", englishName: "Spanish (Mexico)", country: "Mexico", countryCode: "MX", flag: "🇲🇽", dir: "ltr" },
+    { code: "es-AR", name: "Español (Argentina)", englishName: "Spanish (Argentina)", country: "Argentina", countryCode: "AR", flag: "🇦🇷", dir: "ltr" },
+    { code: "es-CO", name: "Español (Colombia)", englishName: "Spanish (Colombia)", country: "Colombia", countryCode: "CO", flag: "🇨🇴", dir: "ltr" },
+    { code: "fr-CA", name: "Français (Canada)", englishName: "French (Canada)", country: "Canada", countryCode: "CA", flag: "🇨🇦", dir: "ltr" },
+    { code: "de-CH", name: "Deutsch (Schweiz)", englishName: "German (Switzerland)", country: "Switzerland", countryCode: "CH", flag: "🇨🇭", dir: "ltr" },
+    { code: "de-AT", name: "Deutsch (Österreich)", englishName: "German (Austria)", country: "Austria", countryCode: "AT", flag: "🇦🇹", dir: "ltr" },
+    { code: "fr-BE", name: "Français (Belgique)", englishName: "French (Belgium)", country: "Belgium", countryCode: "BE", flag: "🇧🇪", dir: "ltr" },
+    { code: "ar-EG", name: "العربية (مصر)", englishName: "Arabic (Egypt)", country: "Egypt", countryCode: "EG", flag: "🇪🇬", dir: "rtl" },
+    { code: "ar-AE", name: "العربية (الإمارات)", englishName: "Arabic (UAE)", country: "United Arab Emirates", countryCode: "AE", flag: "🇦🇪", dir: "rtl" },
+    { code: "ar-MA", name: "العربية (المغرب)", englishName: "Arabic (Morocco)", country: "Morocco", countryCode: "MA", flag: "🇲🇦", dir: "rtl" },
+    { code: "en-AU", name: "English (Australia)", englishName: "English (Australia)", country: "Australia", countryCode: "AU", flag: "🇦🇺", dir: "ltr" },
+    { code: "zh-HK", name: "粵語 (香港)", englishName: "Cantonese (Hong Kong)", country: "Hong Kong", countryCode: "HK", flag: "🇭🇰", dir: "ltr" },
+    { code: "dz", name: "རྫོང་ཁ", englishName: "Dzongkha", country: "Bhutan", countryCode: "BT", flag: "🇧🇹", dir: "ltr" }
+].map(item => ({
+    ...item,
+    flagUrl: `https://flagcdn.com/w80/${item.countryCode.toLowerCase()}.png`
+}));
+
+const VALID_LANGUAGE_CODES = new Set(LANGUAGES_100.map(l => l.code));
+
+function normalizeLanguage(value) {
+    if (typeof value !== "string") return "vi";
+    const trimmed = value.trim();
+    if (VALID_LANGUAGE_CODES.has(trimmed)) return trimmed;
+    const lower = trimmed.toLowerCase();
+    const matched = LANGUAGES_100.find(
+        l => l.code.toLowerCase() === lower
+    );
+    return matched ? matched.code : "vi";
+}
+
+
 function parseUserBadges(rawBadges, verifiedFlag = false) {
     let arr = [];
     if (Array.isArray(rawBadges)) {
@@ -164,12 +284,25 @@ function cleanText(value, max = 1000) {
     return value.trim().slice(0, max);
 }
 
+function sanitizeImageInput(value) {
+    if (typeof value !== "string") return "";
+    const v = value.trim();
+    if (!v) return "";
+    if (/^data:image\//i.test(v)) {
+        return v.replace(/\s+/g, "");
+    }
+    return v;
+}
+
 function validImage(value, max = 35 * 1024 * 1024) {
     if (typeof value !== "string") return false;
-    const v = value.trim();
+    const v = sanitizeImageInput(value);
     if (!v || v.length > max) return false;
+    if (/^blob:/i.test(v)) return false;
+    if (/^data:image\/[a-z0-9.+-]+(?:;[^,]+)?;base64,[A-Za-z0-9+/=]+$/i.test(v)) return true;
     if (/^data:image\/[a-z0-9.+-]+(?:;[^,]+)?;base64,/i.test(v)) return true;
     if (/^https?:\/\/.{5,2000}$/i.test(v)) return true;
+    if (/^\/(?!\/)[A-Za-z0-9_./-]{2,500}$/.test(v)) return true;
     return false;
 }
 
@@ -321,6 +454,32 @@ async function initDatabase() {
     await pool.query(`
         ALTER TABLE users
         ADD COLUMN IF NOT EXISTS banned_at BIGINT DEFAULT 0
+    `);
+
+    await pool.query(`
+        ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS language VARCHAR(20) DEFAULT 'vi'
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS call_notifications (
+            id VARCHAR(150) PRIMARY KEY,
+            call_id VARCHAR(150) NOT NULL,
+            from_key VARCHAR(30) NOT NULL,
+            from_username VARCHAR(30) NOT NULL,
+            from_avatar TEXT DEFAULT '',
+            to_key VARCHAR(30) NOT NULL,
+            to_username VARCHAR(30) NOT NULL,
+            call_type VARCHAR(20) DEFAULT 'audio',
+            status VARCHAR(30) NOT NULL DEFAULT 'missed',
+            is_read BOOLEAN DEFAULT FALSE,
+            created_at BIGINT NOT NULL
+        )
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_call_notifications_to
+        ON call_notifications(to_key, is_read, created_at DESC)
     `);
 
     await pool.query(`
@@ -716,6 +875,7 @@ async function getUser(username) {
             COALESCE(banned, FALSE) AS banned,
             COALESCE(ban_reason, '') AS ban_reason,
             COALESCE(banned_at, 0) AS banned_at,
+            COALESCE(language, 'vi') AS language,
             created_at,
             last_login
         FROM users
@@ -750,6 +910,7 @@ async function getUser(username) {
         banned: Boolean(row.banned),
         banReason: row.ban_reason || "",
         bannedAt: Number(row.banned_at) || 0,
+        language: normalizeLanguage(row.language || "vi"),
         createdAt: Number(row.created_at),
         lastLogin: row.last_login
             ? Number(row.last_login)
@@ -757,13 +918,14 @@ async function getUser(username) {
     };
 }
 
-async function createUser(username, password) {
+async function createUser(username, password, language = "vi") {
 
     const clean = cleanUsername(username);
     const key = normalizeUsername(clean);
     const passwordHash = await bcrypt.hash(password, 12);
     const createdAt = now();
     const avatar = clean.charAt(0).toUpperCase();
+    const safeLang = normalizeLanguage(language);
 
     const result = await pool.query(`
         INSERT INTO users (
@@ -771,15 +933,17 @@ async function createUser(username, password) {
             username,
             password_hash,
             avatar,
+            language,
             created_at
         )
-        VALUES ($1, $2, $3, $4, $5)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING *
     `, [
         key,
         clean,
         passwordHash,
         avatar,
+        safeLang,
         createdAt
     ]);
 
@@ -802,6 +966,7 @@ async function createUser(username, password) {
         banned: false,
         banReason: "",
         bannedAt: 0,
+        language: normalizeLanguage(row.language || safeLang),
         createdAt: Number(row.created_at),
         lastLogin: null
     };
@@ -1318,13 +1483,108 @@ function sendToUser(username, event, data) {
         normalizeUsername(username)
     );
 
-    if (!sockets) return false;
+    if (!sockets || sockets.size === 0) return false;
 
     for (const id of sockets) {
         io.to(id).emit(event, data);
     }
 
     return true;
+}
+
+function sendToOtherSockets(username, excludeSocketId, event, data) {
+    const sockets = onlineUsers.get(
+        normalizeUsername(username)
+    );
+    if (!sockets || sockets.size === 0) return false;
+
+    let sent = false;
+    for (const id of sockets) {
+        if (id !== excludeSocketId) {
+            io.to(id).emit(event, data);
+            sent = true;
+        }
+    }
+    return sent;
+}
+
+const activeCalls = new Map();
+const userActiveCall = new Map();
+const CALL_RING_TIMEOUT_MS = 45000;
+
+async function saveCallNotification({
+    callId,
+    fromUser,
+    toUser,
+    callType = "audio",
+    status = "missed"
+}) {
+    try {
+        const id = createID();
+        const createdAt = now();
+        await pool.query(`
+            INSERT INTO call_notifications (
+                id,
+                call_id,
+                from_key,
+                from_username,
+                from_avatar,
+                to_key,
+                to_username,
+                call_type,
+                status,
+                is_read,
+                created_at
+            )
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,FALSE,$10)
+        `, [
+            id,
+            callId,
+            normalizeUsername(fromUser.username),
+            fromUser.username,
+            fromUser.avatar || "",
+            normalizeUsername(toUser.username),
+            toUser.username,
+            callType,
+            status,
+            createdAt
+        ]);
+
+        const payload = {
+            id,
+            callId,
+            from: fromUser.username,
+            fromAvatar: fromUser.avatar || "",
+            to: toUser.username,
+            callType,
+            status,
+            isRead: false,
+            createdAt
+        };
+
+        sendToUser(toUser.username, "call_notification", payload);
+        return payload;
+    } catch (err) {
+        console.error("[SAVE CALL NOTIFICATION]", err);
+        return null;
+    }
+}
+
+function cleanupCall(callId) {
+    const call = activeCalls.get(callId);
+    if (!call) return null;
+    if (call.timeoutTimer) {
+        clearTimeout(call.timeoutTimer);
+        call.timeoutTimer = null;
+    }
+    activeCalls.delete(callId);
+    if (userActiveCall.get(call.fromKey) === callId) {
+        userActiveCall.delete(call.fromKey);
+    }
+    if (userActiveCall.get(call.toKey) === callId) {
+        userActiveCall.delete(call.toKey);
+    }
+    return call;
 }
 
 function disconnectBannedUserSockets(username, banReason, bannedAt) {
@@ -1406,7 +1666,8 @@ app.post("/api/register", async (req, res) => {
             });
         }
 
-        const user = await createUser(username, password);
+        const requestedLang = normalizeLanguage(req.body?.language || req.cookies?.m4_lang || "vi");
+        const user = await createUser(username, password, requestedLang);
         setAuthCookie(res, createToken(user));
 
         return res.json({
@@ -1423,6 +1684,7 @@ app.post("/api/register", async (req, res) => {
                 nitroMonths: user.nitroMonths,
                 nitroExpiresAt: user.nitroExpiresAt,
                 avatarFrame: user.avatarFrame,
+                language: user.language,
                 online: false
             }
         });
@@ -1482,14 +1744,17 @@ app.post("/api/login", async (req, res) => {
         }
 
         const loginTime = now();
+        const requestedLang = req.body?.language ? normalizeLanguage(req.body.language) : null;
+        const effectiveLang = requestedLang || user.language || "vi";
 
         await pool.query(`
             UPDATE users
-            SET last_login = $1
-            WHERE username_key = $2
-        `, [loginTime, user.usernameKey]);
+            SET last_login = $1, language = $2
+            WHERE username_key = $3
+        `, [loginTime, effectiveLang, user.usernameKey]);
 
         user.lastLogin = loginTime;
+        user.language = effectiveLang;
         setAuthCookie(res, createToken(user));
 
         return res.json({
@@ -1506,6 +1771,7 @@ app.post("/api/login", async (req, res) => {
                 nitroMonths: user.nitroMonths,
                 nitroExpiresAt: user.nitroExpiresAt,
                 avatarFrame: user.avatarFrame,
+                language: user.language,
                 online: isUserOnline(user.username)
             }
         });
@@ -1549,11 +1815,117 @@ app.get("/api/me", requireAuth, async (req, res) => {
             nitroMonths: user.nitroMonths,
             nitroExpiresAt: user.nitroExpiresAt,
             avatarFrame: user.avatarFrame,
+            language: user.language || "vi",
             friendCount: count,
             online: isUserOnline(user.username),
             createdAt: user.createdAt
         }
     });
+});
+
+/* =========================================================
+   100 LANGUAGES & CALL NOTIFICATIONS API
+========================================================= */
+
+app.get("/api/languages", (req, res) => {
+    return res.json({
+        ok: true,
+        success: true,
+        count: LANGUAGES_100.length,
+        languages: LANGUAGES_100
+    });
+});
+
+app.post("/api/language", async (req, res) => {
+    try {
+        const lang = normalizeLanguage(req.body?.language || "vi");
+        res.cookie("m4_lang", lang, {
+            sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+            secure: process.env.NODE_ENV === "production",
+            maxAge: 365 * 24 * 60 * 60 * 1000,
+            path: "/"
+        });
+
+        const authUser = await getAuthenticatedUser(req);
+        if (authUser) {
+            await pool.query(
+                `UPDATE users SET language = $1 WHERE username_key = $2`,
+                [lang, authUser.usernameKey]
+            );
+            sendToUser(authUser.username, "language_updated", { language: lang });
+        }
+
+        return res.json({
+            ok: true,
+            success: true,
+            language: lang
+        });
+    } catch (error) {
+        console.error("[SET LANGUAGE]", error);
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            message: "Không thể lưu ngôn ngữ."
+        });
+    }
+});
+
+app.get("/api/call-notifications", requireAuth, async (req, res) => {
+    try {
+        const rows = await pool.query(`
+            SELECT
+                id,
+                call_id AS "callId",
+                from_username AS "from",
+                from_avatar AS "fromAvatar",
+                to_username AS "to",
+                call_type AS "callType",
+                status,
+                is_read AS "isRead",
+                created_at AS "createdAt"
+            FROM call_notifications
+            WHERE to_key = $1
+            ORDER BY created_at DESC
+            LIMIT 50
+        `, [req.user.usernameKey]);
+
+        return res.json({
+            ok: true,
+            success: true,
+            notifications: rows.rows.map(r => ({
+                ...r,
+                createdAt: Number(r.createdAt) || 0
+            }))
+        });
+    } catch (error) {
+        console.error("[GET CALL NOTIFICATIONS]", error);
+        return res.status(500).json({
+            ok: false,
+            success: false,
+            message: "Không thể tải thông báo cuộc gọi."
+        });
+    }
+});
+
+app.post("/api/call-notifications/read", requireAuth, async (req, res) => {
+    try {
+        await pool.query(`
+            UPDATE call_notifications
+            SET is_read = TRUE
+            WHERE to_key = $1 AND is_read = FALSE
+        `, [req.user.usernameKey]);
+
+        return res.json({
+            ok: true,
+            success: true
+        });
+    } catch (error) {
+        console.error("[READ CALL NOTIFICATIONS]", error);
+        return res.status(500).json({
+            ok: false,
+            success: false
+        });
+    }
 });
 
 /* =========================================================
@@ -1918,9 +2290,18 @@ async function syncUserAvatarInBackground(usernameKey, newAvatar) {
 
 async function handleSaveAvatar(req, res) {
     try {
-        const avatar = typeof req.body?.avatar === "string"
+        const rawAvatar = typeof req.body?.avatar === "string"
             ? req.body.avatar.trim()
             : "";
+        const avatar = sanitizeImageInput(rawAvatar);
+
+        if (/^blob:/i.test(avatar)) {
+            return res.status(400).json({
+                success: false,
+                ok: false,
+                message: "Không thể lưu URL tạm (blob:). Vui lòng gửi dữ liệu ảnh base64 hoặc URL https."
+            });
+        }
 
         if (!avatar || !validImage(avatar)) {
             return res.status(400).json({
@@ -1977,6 +2358,13 @@ async function handleSaveAvatar(req, res) {
     }
 }
 
+app.get("/api/avatar", requireAuth, async (req, res) => {
+    return res.json({
+        success: true,
+        ok: true,
+        avatar: req.user.avatar || ""
+    });
+});
 app.post("/api/avatar", requireAuth, handleSaveAvatar);
 app.put("/api/avatar", requireAuth, handleSaveAvatar);
 app.patch("/api/avatar", requireAuth, handleSaveAvatar);
@@ -1989,12 +2377,12 @@ async function handleUpdateProfile(req, res) {
         const removeAvatar = req.body?.removeAvatar === true;
         const removeCover = req.body?.removeCover === true;
 
-        const rawAvatar = typeof req.body?.avatar === "string"
-            ? req.body.avatar.trim()
-            : "";
-        const rawCover = typeof req.body?.cover === "string"
-            ? req.body.cover.trim()
-            : "";
+        const rawAvatar = sanitizeImageInput(
+            typeof req.body?.avatar === "string" ? req.body.avatar : ""
+        );
+        const rawCover = sanitizeImageInput(
+            typeof req.body?.cover === "string" ? req.body.cover : ""
+        );
 
         if (rawAvatar && !validImage(rawAvatar)) {
             return res.status(400).json({
@@ -4921,13 +5309,42 @@ io.on("connection", socket => {
             socket.emit("current_user", {
                 username: user.username,
                 avatar: user.avatar,
+                bio: user.bio,
+                cover: user.cover,
                 verified: Boolean(user.verified),
                 badges: Array.isArray(user.badges) ? user.badges : [],
                 nitroTier: user.nitroTier,
                 nitroMonths: user.nitroMonths,
                 avatarFrame: user.avatarFrame,
+                language: user.language || "vi",
                 online: true
             });
+
+            const pendingCalls = await pool.query(`
+                SELECT
+                    id,
+                    call_id AS "callId",
+                    from_username AS "from",
+                    from_avatar AS "fromAvatar",
+                    to_username AS "to",
+                    call_type AS "callType",
+                    status,
+                    is_read AS "isRead",
+                    created_at AS "createdAt"
+                FROM call_notifications
+                WHERE to_key = $1 AND is_read = FALSE
+                ORDER BY created_at DESC
+                LIMIT 20
+            `, [user.usernameKey]);
+
+            if (pendingCalls.rows.length) {
+                socket.emit("pending_call_notifications", {
+                    notifications: pendingCalls.rows.map(r => ({
+                        ...r,
+                        createdAt: Number(r.createdAt) || 0
+                    }))
+                });
+            }
 
             console.log("[ONLINE]", user.username);
 
@@ -5470,13 +5887,21 @@ io.on("connection", socket => {
 
     socket.on("update_avatar", async data => {
         try {
-            if (!socketUsername) return;
+            if (!socketUsername) {
+                socket.emit("avatar_error", { message: "Bạn chưa đăng nhập." });
+                return;
+            }
 
-            const avatar = typeof data?.avatar === "string"
-                ? data.avatar.trim()
-                : "";
+            const avatar = sanitizeImageInput(
+                typeof data?.avatar === "string" ? data.avatar : ""
+            );
 
-            if (!validImage(avatar)) return;
+            if (!avatar || !validImage(avatar)) {
+                socket.emit("avatar_error", {
+                    message: "Ảnh đại diện không hợp lệ hoặc quá lớn."
+                });
+                return;
+            }
 
             const userKey = normalizeUsername(socketUsername);
 
@@ -5490,24 +5915,43 @@ io.on("connection", socket => {
             ]);
 
             await syncUserAvatarInBackground(userKey, avatar);
+            const fresh = await getUser(socketUsername);
 
             io.emit("user_avatar", {
-                username: socketUsername,
-                avatar
+                username: fresh ? fresh.username : socketUsername,
+                avatar: fresh ? fresh.avatar : avatar
             });
 
             io.emit("profile_updated", {
-                username: socketUsername,
-                avatar
+                username: fresh ? fresh.username : socketUsername,
+                avatar: fresh ? fresh.avatar : avatar,
+                bio: fresh ? fresh.bio : "",
+                cover: fresh ? fresh.cover : ""
             });
 
             socket.emit("avatar_updated", {
-                username: socketUsername,
-                avatar
+                success: true,
+                username: fresh ? fresh.username : socketUsername,
+                avatar: fresh ? fresh.avatar : avatar
             });
 
         } catch (error) {
             console.error("[AVATAR]", error);
+            socket.emit("avatar_error", { message: "Không thể lưu ảnh đại diện." });
+        }
+    });
+
+    socket.on("set_language", async data => {
+        try {
+            if (!socketUsername) return;
+            const lang = normalizeLanguage(data?.language || "vi");
+            await pool.query(
+                `UPDATE users SET language = $1 WHERE username_key = $2`,
+                [lang, normalizeUsername(socketUsername)]
+            );
+            socket.emit("language_updated", { language: lang });
+        } catch (error) {
+            console.error("[SOCKET SET LANGUAGE]", error);
         }
     });
 
@@ -5518,15 +5962,21 @@ io.on("connection", socket => {
             if (!socketUsername) return;
 
             const bio = cleanText(data?.bio, 500);
-            const rawAvatar = typeof data?.avatar === "string"
-                ? data.avatar.trim()
-                : "";
-            const rawCover = typeof data?.cover === "string"
-                ? data.cover.trim()
-                : "";
+            const rawAvatar = sanitizeImageInput(
+                typeof data?.avatar === "string" ? data.avatar : ""
+            );
+            const rawCover = sanitizeImageInput(
+                typeof data?.cover === "string" ? data.cover : ""
+            );
 
-            if (rawAvatar && !validImage(rawAvatar)) return;
-            if (rawCover && !validImage(rawCover, 35 * 1024 * 1024)) return;
+            if (rawAvatar && !validImage(rawAvatar)) {
+                socket.emit("profile_error", { message: "Ảnh đại diện không hợp lệ." });
+                return;
+            }
+            if (rawCover && !validImage(rawCover, 35 * 1024 * 1024)) {
+                socket.emit("profile_error", { message: "Ảnh bìa không hợp lệ." });
+                return;
+            }
 
             const userKey = normalizeUsername(socketUsername);
 
@@ -5569,7 +6019,7 @@ io.on("connection", socket => {
         }
     });
 
-    /* VOICE CALL SIGNALING */
+    /* VOICE CALL SIGNALING & NOTIFICATIONS */
 
     socket.on("voice_call_offer", async data => {
         try {
@@ -5588,24 +6038,142 @@ io.on("connection", socket => {
                 return;
             }
 
+            const caller = await getUser(socketUsername);
+            const callerInfo = caller || { username: socketUsername, avatar: "" };
+            const callId = typeof data?.callId === "string" && data.callId.trim()
+                ? data.callId.trim().slice(0, 150)
+                : createID();
+            const callType = data?.callType === "video" ? "video" : "audio";
+
             if (!isUserOnline(receiver.username)) {
+                await saveCallNotification({
+                    callId,
+                    fromUser: callerInfo,
+                    toUser: receiver,
+                    callType,
+                    status: "missed"
+                });
+
                 socket.emit("voice_call_unavailable", {
+                    callId,
                     to: receiver.username,
+                    callType,
                     message: `${receiver.username} hiện đang ngoại tuyến.`
                 });
                 return;
             }
 
-            const caller = await getUser(socketUsername);
+            const callerKey = normalizeUsername(callerInfo.username);
+            const receiverKey = receiver.usernameKey;
 
-            sendToUser(receiver.username, "voice_call_offer", {
-                from: caller ? caller.username : socketUsername,
-                fromAvatar: caller?.avatar || "",
-                offer: data?.offer || null
+            if (userActiveCall.has(receiverKey)) {
+                await saveCallNotification({
+                    callId,
+                    fromUser: callerInfo,
+                    toUser: receiver,
+                    callType,
+                    status: "missed"
+                });
+
+                socket.emit("voice_call_busy", {
+                    callId,
+                    to: receiver.username,
+                    message: `${receiver.username} đang trong một cuộc gọi khác.`
+                });
+                return;
+            }
+
+            const prevCallId = userActiveCall.get(callerKey);
+            if (prevCallId) {
+                cleanupCall(prevCallId);
+            }
+
+            const timeoutTimer = setTimeout(async () => {
+                const expiredCall = cleanupCall(callId);
+                if (!expiredCall || expiredCall.status !== "ringing") return;
+
+                await saveCallNotification({
+                    callId,
+                    fromUser: callerInfo,
+                    toUser: receiver,
+                    callType,
+                    status: "missed"
+                });
+
+                sendToUser(callerInfo.username, "voice_call_end", {
+                    callId,
+                    from: receiver.username,
+                    reason: "missed"
+                });
+
+                sendToUser(receiver.username, "voice_call_end", {
+                    callId,
+                    from: callerInfo.username,
+                    reason: "missed"
+                });
+            }, CALL_RING_TIMEOUT_MS);
+
+            activeCalls.set(callId, {
+                callId,
+                from: callerInfo.username,
+                fromKey: callerKey,
+                to: receiver.username,
+                toKey: receiverKey,
+                callType,
+                status: "ringing",
+                startedAt: now(),
+                answeredAt: 0,
+                timeoutTimer
+            });
+            userActiveCall.set(callerKey, callId);
+            userActiveCall.set(receiverKey, callId);
+
+            const offerPayload = {
+                callId,
+                callType,
+                from: callerInfo.username,
+                fromAvatar: callerInfo.avatar || "",
+                fromVerified: Boolean(callerInfo.verified),
+                fromBadges: Array.isArray(callerInfo.badges) ? callerInfo.badges : [],
+                fromNitroTier: callerInfo.nitroTier || "none",
+                fromAvatarFrame: callerInfo.avatarFrame || "none",
+                offer: data?.offer || null,
+                timestamp: now()
+            };
+
+            sendToUser(receiver.username, "voice_call_offer", offerPayload);
+            sendToUser(receiver.username, "call_notification", {
+                id: callId,
+                callId,
+                from: callerInfo.username,
+                fromAvatar: callerInfo.avatar || "",
+                to: receiver.username,
+                callType,
+                status: "incoming",
+                isRead: false,
+                createdAt: now()
+            });
+
+            socket.emit("voice_call_ringing", {
+                callId,
+                to: receiver.username,
+                callType
             });
         } catch (error) {
             console.error("[VOICE OFFER]", error);
         }
+    });
+
+    socket.on("voice_call_ringing", data => {
+        if (!socketUsername) return;
+        const to = cleanUsername(data?.to);
+        if (!to) return;
+
+        sendToUser(to, "voice_call_ringing", {
+            callId: data?.callId || userActiveCall.get(normalizeUsername(socketUsername)) || "",
+            from: socketUsername,
+            callType: data?.callType === "video" ? "video" : "audio"
+        });
     });
 
     socket.on("voice_call_answer", data => {
@@ -5613,9 +6181,29 @@ io.on("connection", socket => {
         const to = cleanUsername(data?.to);
         if (!to) return;
 
+        const myKey = normalizeUsername(socketUsername);
+        const callId = (typeof data?.callId === "string" && data.callId) || userActiveCall.get(myKey) || "";
+        const call = callId ? activeCalls.get(callId) : null;
+
+        if (call) {
+            if (call.timeoutTimer) {
+                clearTimeout(call.timeoutTimer);
+                call.timeoutTimer = null;
+            }
+            call.status = "active";
+            call.answeredAt = now();
+        }
+
         sendToUser(to, "voice_call_answer", {
+            callId,
             from: socketUsername,
             answer: data?.answer || null
+        });
+
+        sendToOtherSockets(socketUsername, socket.id, "voice_call_handled", {
+            callId,
+            action: "answered",
+            by: socketUsername
         });
     });
 
@@ -5625,32 +6213,75 @@ io.on("connection", socket => {
         if (!to || !data?.candidate) return;
 
         sendToUser(to, "voice_ice_candidate", {
+            callId: data?.callId || "",
             from: socketUsername,
             candidate: data.candidate
         });
     });
 
-    socket.on("voice_call_end", data => {
+    socket.on("voice_call_end", async data => {
         if (!socketUsername) return;
         const to = cleanUsername(data?.to);
         if (!to) return;
 
+        const reason = cleanText(data?.reason || "ended", 40);
+        const myKey = normalizeUsername(socketUsername);
+        const callId = (typeof data?.callId === "string" && data.callId) || userActiveCall.get(myKey) || "";
+        const call = callId ? cleanupCall(callId) : null;
+
+        if (call && call.status === "ringing" && ["cancelled", "missed", "timeout"].includes(reason)) {
+            const caller = await getUser(call.from);
+            const receiver = await getUser(call.to);
+            if (caller && receiver) {
+                await saveCallNotification({
+                    callId: call.callId,
+                    fromUser: caller,
+                    toUser: receiver,
+                    callType: call.callType,
+                    status: "missed"
+                });
+            }
+        }
+
         sendToUser(to, "voice_call_end", {
+            callId,
             from: socketUsername,
-            reason: cleanText(data?.reason || "ended", 40)
+            reason
+        });
+
+        sendToOtherSockets(socketUsername, socket.id, "voice_call_handled", {
+            callId,
+            action: "ended",
+            reason
         });
     });
 
     /* LOGOUT */
 
-    socket.on("logout", () => {
+    socket.on("logout", async () => {
         if (!socketUsername) return;
 
         const username = socketUsername;
+        const key = normalizeUsername(username);
 
         removeOnlineUser(username, socket.id);
 
-        socket.leave("user:" + normalizeUsername(username));
+        if (!isUserOnline(username)) {
+            const callId = userActiveCall.get(key);
+            if (callId) {
+                const call = cleanupCall(callId);
+                if (call) {
+                    const peer = call.fromKey === key ? call.to : call.from;
+                    sendToUser(peer, "voice_call_end", {
+                        callId: call.callId,
+                        from: username,
+                        reason: "disconnected"
+                    });
+                }
+            }
+        }
+
+        socket.leave("user:" + key);
 
         socketUsername = "";
     });
@@ -5661,7 +6292,24 @@ io.on("connection", socket => {
         console.log("[SOCKET] Disconnected:", socket.id, reason);
 
         if (socketUsername) {
-            removeOnlineUser(socketUsername, socket.id);
+            const username = socketUsername;
+            const key = normalizeUsername(username);
+            removeOnlineUser(username, socket.id);
+
+            if (!isUserOnline(username)) {
+                const callId = userActiveCall.get(key);
+                if (callId) {
+                    const call = cleanupCall(callId);
+                    if (call) {
+                        const peer = call.fromKey === key ? call.to : call.from;
+                        sendToUser(peer, "voice_call_end", {
+                            callId: call.callId,
+                            from: username,
+                            reason: "disconnected"
+                        });
+                    }
+                }
+            }
         }
     });
 });
