@@ -94,6 +94,173 @@
     </footer>
   </div>
 
+  <script src="/i18n-100.js"></script>
+  <script id="m4-register-lang-sync">
+  (() => {
+    const STORAGE_KEY = "m4_lang";
+    const CACHE_PREFIX = "m4_reg_tr_";
+    const nativeFetch = window.fetch.bind(window);
+
+    function readCookie(name) {
+      const m = document.cookie.match(new RegExp("(?:^|;\\s*)" + name + "=([^;]+)"));
+      return m ? decodeURIComponent(m[1]) : "";
+    }
+
+    function getCurrentLang() {
+      return (window.M4_I18N && typeof window.M4_I18N.getLanguage === "function" && window.M4_I18N.getLanguage())
+        || localStorage.getItem(STORAGE_KEY)
+        || readCookie(STORAGE_KEY)
+        || "vi";
+    }
+
+    function saveCookie(lang) {
+      try {
+        localStorage.setItem(STORAGE_KEY, lang);
+        document.cookie = `${STORAGE_KEY}=${encodeURIComponent(lang)}; path=/; max-age=31536000; SameSite=Lax`;
+      } catch {}
+    }
+
+    function getCache(lang) {
+      try {
+        return JSON.parse(localStorage.getItem(CACHE_PREFIX + lang) || "{}");
+      } catch {
+        return {};
+      }
+    }
+
+    function setCache(lang, obj) {
+      try {
+        localStorage.setItem(CACHE_PREFIX + lang, JSON.stringify(obj));
+      } catch {}
+    }
+
+    // Tự động đính kèm language vào /api/register để lưu đúng ngôn ngữ của login.html vào tài khoản mới
+    window.fetch = async (...args) => {
+      const url = typeof args[0] === "string" ? args[0] : (args[0]?.url || "");
+      if (url.includes("/api/register") && args[1] && typeof args[1].body === "string") {
+        try {
+          const parsed = JSON.parse(args[1].body);
+          if (!parsed.language) {
+            parsed.language = getCurrentLang();
+            args[1] = { ...args[1], body: JSON.stringify(parsed) };
+          }
+        } catch {}
+      }
+      return nativeFetch(...args);
+    };
+
+    const KNOWN_TEXTS = new Set([
+      "Tạo tài khoản • M4 Chat",
+      "Tạo tài khoản",
+      "Nhập username",
+      "3–20 ký tự, chỉ dùng chữ, số và dấu _",
+      "Mật khẩu",
+      "Nhập mật khẩu",
+      "Mật khẩu tối thiểu 6 ký tự",
+      "Hiện",
+      "Ẩn",
+      "Xác nhận mật khẩu",
+      "Nhập lại mật khẩu",
+      "Đã có tài khoản?",
+      "Đăng nhập"
+    ]);
+
+    function lookup(trimmed, lang) {
+      if (!trimmed || lang === "vi") return trimmed;
+      if (window.M4_I18N && typeof window.M4_I18N.t === "function") {
+        const hit = window.M4_I18N.t(trimmed);
+        if (hit && hit !== trimmed) return hit;
+      }
+      const cache = getCache(lang);
+      return cache[trimmed] || null;
+    }
+
+    async function translateBatch(phrases, lang) {
+      if (!phrases.length || lang === "vi") return;
+      const cache = getCache(lang);
+      let changed = false;
+
+      await Promise.all(phrases.map(async str => {
+        if (cache[str]) return;
+        try {
+          const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=vi&tl=${encodeURIComponent(lang)}&dt=t&q=${encodeURIComponent(str)}`;
+          const r = await nativeFetch(url);
+          const j = await r.json();
+          const out = Array.isArray(j?.[0]) ? j[0].map(p => p[0]).join("") : "";
+          if (out && out !== str) {
+            cache[str] = out;
+            changed = true;
+          }
+        } catch {}
+      }));
+
+      if (changed) setCache(lang, cache);
+    }
+
+    async function applyLang(lang) {
+      const code = lang || getCurrentLang();
+      saveCookie(code);
+      document.documentElement.lang = code;
+
+      if (window.M4_I18N && typeof window.M4_I18N.setLanguage === "function") {
+        try { window.M4_I18N.setLanguage(code, false); } catch {}
+      }
+
+      if (code !== "vi") {
+        const missing = [];
+        KNOWN_TEXTS.forEach(t => {
+          if (!lookup(t, code)) missing.push(t);
+        });
+        await translateBatch(missing, code);
+      }
+
+      if (document.title && KNOWN_TEXTS.has(document.title.trim())) {
+        document.title = code === "vi"
+          ? "Tạo tài khoản • M4 Chat"
+          : (lookup(document.title.trim(), code) || document.title);
+      }
+
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+      let node;
+      while ((node = walker.nextNode())) {
+        const p = node.parentElement;
+        if (!p || ["SCRIPT", "STYLE"].includes(p.tagName)) continue;
+        if (!node._orig) node._orig = node.nodeValue;
+        const trim = node._orig.trim();
+        if (!trim || !KNOWN_TEXTS.has(trim)) continue;
+        node.nodeValue = code === "vi" ? node._orig : node._orig.replace(trim, lookup(trim, code) || trim);
+      }
+
+      document.querySelectorAll("input[placeholder], [aria-label]").forEach(el => {
+        if (el.hasAttribute("placeholder")) {
+          if (!el._origPh) el._origPh = el.getAttribute("placeholder");
+          const t = el._origPh.trim();
+          el.setAttribute("placeholder", code === "vi" ? el._origPh : (lookup(t, code) || el._origPh));
+        }
+        if (el.hasAttribute("aria-label")) {
+          if (!el._origAria) el._origAria = el.getAttribute("aria-label");
+          const t = el._origAria.trim();
+          el.setAttribute("aria-label", code === "vi" ? el._origAria : (lookup(t, code) || el._origAria));
+        }
+      });
+    }
+
+    const obs = new MutationObserver(() => {
+      const current = getCurrentLang();
+      if (current !== "vi") applyLang(current);
+    });
+
+    window.addEventListener("DOMContentLoaded", () => {
+      const lang = getCurrentLang();
+      applyLang(lang);
+      obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    });
+
+    window.addEventListener("storage", e => {
+      if (e.key === STORAGE_KEY && e.newValue) applyLang(e.newValue);
+    });
+  })();
+  </script>
   <script src="/register.js"></script>
 </body>
 </html>
