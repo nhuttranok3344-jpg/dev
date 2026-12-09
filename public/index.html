@@ -1162,6 +1162,50 @@
         }
 
         /* =========================================================
+           COMPACT COUNTRY FLAG BAR (SETTINGS -> APPEARANCE)
+        ========================================================= */
+        .flag-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .flag-btn {
+            width: 34px;
+            height: 24px;
+            padding: 2px;
+            border-radius: 6px;
+            border: 1.5px solid var(--m4-border);
+            background: var(--m4-bg-elevated);
+            cursor: pointer;
+            overflow: hidden;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .flag-btn img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 4px;
+            display: block;
+        }
+
+        .flag-btn:hover {
+            transform: translateY(-1px);
+            border-color: #52525b;
+        }
+
+        .flag-btn.active {
+            border-color: var(--m4-accent);
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.45);
+            transform: scale(1.06);
+        }
+
+        /* =========================================================
            4. RESPONSIVE MOBILE (<= 768px)
         ========================================================= */
         .mobile-back-btn,
@@ -1861,6 +1905,13 @@
                         <span></span>
                     </label>
                 </div>
+                <div class="setting-item">
+                    <div>
+                        <strong>Ngôn ngữ</strong>
+                        <small>Chọn cờ quốc gia để đổi ngôn ngữ hiển thị.</small>
+                    </div>
+                    <div id="login-flag-bar" class="flag-bar"></div>
+                </div>
             </div>
 
             <div id="page-avatar" class="settings-page hidden">
@@ -1892,8 +1943,189 @@
 
 
 <script src="/socket.io/socket.io.js"></script>
-<script src="/app.js"></script>
 <script src="/i18n-100.js"></script>
+<script id="m4-i18n-index-bridge">
+(() => {
+    const FLAGS = [
+        { code: "vi", country: "vn", name: "Tiếng Việt" },
+        { code: "en", country: "us", name: "English" },
+        { code: "ja", country: "jp", name: "日本語" },
+        { code: "ko", country: "kr", name: "한국어" },
+        { code: "zh", country: "cn", name: "中文" },
+        { code: "ru", country: "ru", name: "Русский" }
+    ];
+
+    const INDEX_DICT = {
+        en: {
+            "Tìm kiếm trên M4 Chat...": "Search M4 Chat...",
+            "Tin nhắn": "Messages",
+            "Cài đặt": "Settings",
+            "Tài khoản của bạn": "Your account",
+            "Thành viên M4 Chat": "M4 Chat Member",
+            "KHÁM PHÁ": "DISCOVER",
+            "Bảng tin": "Feed",
+            "Story": "Stories",
+            "Bạn bè": "Friends",
+            "Nhóm": "Groups",
+            "Cá nhân": "Profile",
+            "ỨNG DỤNG": "APPS",
+            "Tin của bạn bè": "Friends' stories",
+            "Khoảnh khắc 24h gần đây": "Recent 24h moments",
+            "Xem tất cả": "See all",
+            "Chưa có tin mới.": "No new stories.",
+            "Bạn đang nghĩ gì?": "What's on your mind?",
+            "Ảnh / Video": "Photo / Video",
+            "Công khai": "Public",
+            "Riêng tư": "Private",
+            "Đăng bài": "Post",
+            "Bài viết mới": "Latest posts",
+            "Cập nhật từ cộng đồng": "Community updates",
+            "● Trực tuyến": "● Online",
+            "Bài viết mới sẽ xuất hiện tại đây.": "New posts will appear here.",
+            "Chào mừng đến M4 Chat.": "Welcome to M4 Chat.",
+            "Huy hiệu & Nitro": "Badges & Nitro",
+            "Chỉnh sửa hồ sơ": "Edit profile",
+            "Bài viết của tôi": "My posts",
+            "Tìm username...": "Search username...",
+            "Tìm kiếm": "Search",
+            "Danh sách bạn bè": "Friends list",
+            "+ Tạo nhóm": "+ Create group",
+            "Viết nhật ký...": "Write a story...",
+            "Chọn ảnh hoặc video": "Choose photo or video",
+            "Chỉ mình tôi": "Only me",
+            "Đăng story": "Post story",
+            "Tin gần đây": "Recent stories",
+            "Đặc quyền": "Perks",
+            "Tìm bạn bè...": "Search friends...",
+            "TIN NHẮN RIÊNG": "DIRECT MESSAGES",
+            "Đang tải...": "Loading...",
+            "Chọn một người": "Select a user",
+            "Chọn bạn bè để bắt đầu trò chuyện": "Select a friend to start chatting",
+            "Chào mừng đến M4 Chat": "Welcome to M4 Chat",
+            "Chọn một cuộc trò chuyện ở danh sách để bắt đầu nhắn tin.": "Select a conversation from the list to start messaging.",
+            "Đang trả lời": "Replying to",
+            "Nhập tin nhắn...": "Type a message...",
+            "Chưa chọn": "Not selected",
+            "GIỚI THIỆU": "ABOUT",
+            "Thêm bạn": "Add friend",
+            "Nhập username để gửi lời mời.": "Enter username to send a request.",
+            "Nhập username...": "Enter username...",
+            "Gửi lời mời": "Send request",
+            "Tài khoản": "Account",
+            "Giao diện": "Appearance",
+            "Âm thanh": "Sound",
+            "Đăng xuất": "Log out",
+            "Username mới": "New username",
+            "Lưu": "Save",
+            "Chế độ tối": "Dark mode",
+            "Giao diện tối M4 Chat.": "M4 Chat dark theme.",
+            "Ngôn ngữ": "Language",
+            "Chọn cờ quốc gia để đổi ngôn ngữ hiển thị.": "Select a country flag to change display language.",
+            "Tải ảnh lên": "Upload image",
+            "Chọn khung viền Nitro": "Choose Nitro frame",
+            "Âm thanh tin nhắn": "Message sound",
+            "Phát âm thanh khi có tin nhắn mới.": "Play sound on new messages.",
+            "Bình luận": "Comment",
+            "Viết bình luận...": "Write a comment...",
+            "Đăng lại": "Repost",
+            "Chia sẻ": "Share",
+            "Gọi thoại": "Voice call",
+            "Tạo nhóm mới": "Create new group"
+        }
+    };
+
+    function getLang() {
+        return (window.M4_I18N && window.M4_I18N.getLanguage && window.M4_I18N.getLanguage())
+            || localStorage.getItem("m4_lang")
+            || "vi";
+    }
+
+    function translateText(raw, lang) {
+        if (!raw || typeof raw !== "string") return raw;
+        const trimmed = raw.trim();
+        if (!trimmed || lang === "vi") return raw;
+        if (window.M4_I18N && typeof window.M4_I18N.t === "function") {
+            const fromCore = window.M4_I18N.t(trimmed);
+            if (fromCore && fromCore !== trimmed) return raw.replace(trimmed, fromCore);
+        }
+        const pack = INDEX_DICT[lang] || INDEX_DICT.en;
+        if (pack && pack[trimmed]) {
+            return raw.replace(trimmed, pack[trimmed]);
+        }
+        return raw;
+    }
+
+    function translateDomTree(root = document.body) {
+        if (!root) return;
+        const lang = getLang();
+
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+        let node;
+        while ((node = walker.nextNode())) {
+            const p = node.parentElement;
+            if (!p || ["SCRIPT", "STYLE", "TEXTAREA"].includes(p.tagName)) continue;
+            if (p.closest("#usernameText, #socialSidebarName, #accountUsername, #channelName, #privateUsername")) continue;
+            if (!node._m4Orig) node._m4Orig = node.nodeValue;
+            const nextVal = lang === "vi" ? node._m4Orig : translateText(node._m4Orig, lang);
+            if (node.nodeValue !== nextVal) node.nodeValue = nextVal;
+        }
+
+        root.querySelectorAll?.("input[placeholder], textarea[placeholder]").forEach(el => {
+            if (!el._m4OrigPh) el._m4OrigPh = el.getAttribute("placeholder");
+            el.setAttribute("placeholder", lang === "vi" ? el._m4OrigPh : translateText(el._m4OrigPh, lang));
+        });
+
+        root.querySelectorAll?.("[title]").forEach(el => {
+            if (!el._m4OrigTitle) el._m4OrigTitle = el.getAttribute("title");
+            el.setAttribute("title", lang === "vi" ? el._m4OrigTitle : translateText(el._m4OrigTitle, lang));
+        });
+    }
+
+    function renderSettingsFlags() {
+        const bar = document.getElementById("login-flag-bar");
+        if (!bar) return;
+        const current = getLang();
+        bar.innerHTML = FLAGS.map(f => `
+            <button
+                type="button"
+                class="flag-btn ${f.code === current ? "active" : ""}"
+                title="${f.name}"
+                onclick="window.M4_I18N.setLanguage('${f.code}', true)"
+            >
+                <img src="https://flagcdn.com/w40/${f.country}.png" alt="${f.code}" loading="lazy">
+            </button>
+        `).join("");
+    }
+
+    if (window.M4_I18N && typeof window.M4_I18N.setLanguage === "function") {
+        const origSetLanguage = window.M4_I18N.setLanguage.bind(window.M4_I18N);
+        window.M4_I18N.setLanguage = function (lang, syncServer = true) {
+            localStorage.setItem("m4_lang", lang);
+            document.cookie = `m4_lang=${encodeURIComponent(lang)}; path=/; max-age=31536000; SameSite=Lax`;
+            const res = origSetLanguage(lang, syncServer);
+            translateDomTree(document.body);
+            renderSettingsFlags();
+            return res;
+        };
+    }
+
+    const obs = new MutationObserver(mutations => {
+        if (getLang() === "vi") return;
+        for (const m of mutations) {
+            m.addedNodes.forEach(n => {
+                if (n.nodeType === 1) translateDomTree(n);
+            });
+        }
+    });
+
+    window.addEventListener("DOMContentLoaded", () => {
+        renderSettingsFlags();
+        translateDomTree(document.body);
+        obs.observe(document.body, { childList: true, subtree: true });
+    });
+})();
+</script>
+<script src="/app.js"></script>
 
 <script>
 (() => {
