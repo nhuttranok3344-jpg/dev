@@ -227,6 +227,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ];
 
     const voiceCallState = {
+        callId: "",
         status: "idle", // idle | outgoing | incoming | connecting | connected
         peerUsername: "",
         peerAvatar: "",
@@ -251,6 +252,29 @@ document.addEventListener("DOMContentLoaded", () => {
         const mins = Math.floor(seconds / 60);
         const secs = seconds % 60;
         return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
+
+    function requestCallNotificationPermission() {
+        try {
+            if ("Notification" in window && Notification.permission === "default") {
+                Notification.requestPermission().catch(() => {});
+            }
+        } catch {}
+    }
+
+    function showDesktopCallNotification(title, body) {
+        try {
+            if (!("Notification" in window) || Notification.permission !== "granted") return;
+            const n = new Notification(title, {
+                body,
+                tag: "m4-call-notification",
+                renotify: true
+            });
+            n.onclick = () => {
+                try { window.focus(); } catch {}
+                n.close();
+            };
+        } catch {}
     }
 
     function stopVoiceRingtone() {
@@ -573,6 +597,7 @@ document.addEventListener("DOMContentLoaded", () => {
         pc.onicecandidate = event => {
             if (event.candidate && socket?.connected && peerUsername) {
                 socket.emit("voice_ice_candidate", {
+                    callId: voiceCallState.callId,
                     to: peerUsername,
                     candidate: event.candidate
                 });
@@ -627,6 +652,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (notifyPeer && peer && socket?.connected) {
             socket.emit("voice_call_end", {
+                callId: voiceCallState.callId,
                 to: peer,
                 reason
             });
@@ -665,6 +691,7 @@ document.addEventListener("DOMContentLoaded", () => {
             remoteAudioEl.srcObject = null;
         }
 
+        voiceCallState.callId = "";
         voiceCallState.status = "idle";
         voiceCallState.peerUsername = "";
         voiceCallState.peerAvatar = "";
@@ -706,9 +733,11 @@ document.addEventListener("DOMContentLoaded", () => {
             ? (targetUser.avatar || avatarCache.get(normalize(targetUsername)) || getInitial(targetUsername))
             : (avatarCache.get(normalize(targetUsername)) || getInitial(targetUsername));
 
+        requestCallNotificationPermission();
         try {
             const localStream = await getMicrophoneStream();
 
+            voiceCallState.callId = createClientID();
             voiceCallState.status = "outgoing";
             voiceCallState.peerUsername = targetUsername;
             voiceCallState.peerAvatar = targetAvatar;
@@ -733,6 +762,8 @@ document.addEventListener("DOMContentLoaded", () => {
             await pc.setLocalDescription(offer);
 
             socket.emit("voice_call_offer", {
+                callId: voiceCallState.callId,
+                callType: "audio",
                 to: targetUsername,
                 offer: pc.localDescription
             });
@@ -788,6 +819,7 @@ document.addEventListener("DOMContentLoaded", () => {
             await pc.setLocalDescription(answer);
 
             socket.emit("voice_call_answer", {
+                callId: voiceCallState.callId,
                 to: callerUsername,
                 answer: pc.localDescription
             });
@@ -4762,8 +4794,12 @@ const M4_BADGE_CATALOG = [
                 bio: data.user.bio || "",
                 cover: data.user.cover || "",
                 friendCount: Number(data.user.friendCount ?? 0),
-                verified: Boolean(data.user.verified)
+                verified: Boolean(data.user.verified),
+                language: data.user.language || localStorage.getItem("m4_lang") || "vi"
             };
+            if (currentUser.language && window.M4_I18N && window.M4_I18N.getLanguage() !== currentUser.language) {
+                window.M4_I18N.setLanguage(currentUser.language, false);
+            }
             setUserVerifiedState(currentUser.username, currentUser.verified);
 
             updateCurrentUserUI();
@@ -4841,6 +4877,15 @@ const M4_BADGE_CATALOG = [
             console.log("[SOCKET] Disconnected:", reason);
         });
 
+        socket.on("language_updated", data => {
+            if (data?.language && currentUser) {
+                currentUser.language = data.language;
+                if (window.M4_I18N && window.M4_I18N.getLanguage() !== data.language) {
+                    window.M4_I18N.setLanguage(data.language, false);
+                }
+            }
+        });
+
         socket.on("current_user", user => {
             if (!user) return;
 
@@ -4848,6 +4893,9 @@ const M4_BADGE_CATALOG = [
                 ...currentUser,
                 ...user
             };
+            if (user.language && window.M4_I18N && window.M4_I18N.getLanguage() !== user.language) {
+                window.M4_I18N.setLanguage(user.language, false);
+            }
             if (Array.isArray(currentUser.badges)) { setUserBadgesState(currentUser.username, currentUser.badges, currentUser.verified); } else if (typeof currentUser.verified === "boolean") { setUserVerifiedState(currentUser.username, currentUser.verified); }
 
             updateCurrentUserUI();
@@ -5487,16 +5535,64 @@ const M4_BADGE_CATALOG = [
         });
 
         socket.on("avatar_error", data => {
-            showToast(data?.error || "Không thể đổi avatar.", "error");
+            showToast(data?.message || data?.error || "Không thể đổi avatar.", "error");
         });
 
-        /* VOICE CALL SIGNALING (SYNCED WITH SERVER.JS) */
+        /* VOICE CALL SIGNALING & NOTIFICATIONS (SYNCED WITH SERVER.JS) */
+
+        socket.on("call_notification", data => {
+            if (!data?.from) return;
+            if (data.status === "missed") {
+                showToast(`📞 Cuộc gọi nhỡ từ ${data.from}`, "warning");
+                showDesktopCallNotification("Cuộc gọi nhỡ - M4 Chat", `Bạn có cuộc gọi nhỡ từ ${data.from}`);
+                playMessageSound();
+            }
+        });
+
+        socket.on("pending_call_notifications", data => {
+            const list = Array.isArray(data?.notifications) ? data.notifications : [];
+            if (!list.length) return;
+            const latest = list[0];
+            showToast(
+                list.length === 1
+                    ? `📞 Bạn có 1 cuộc gọi nhỡ từ ${latest.from}`
+                    : `📞 Bạn có ${list.length} cuộc gọi nhỡ (gần nhất từ ${latest.from})`,
+                "warning"
+            );
+            requestJSON("/api/call-notifications/read", { method: "POST" }).catch(() => {});
+        });
+
+        socket.on("voice_call_ringing", data => {
+            if (data?.callId && !voiceCallState.callId) {
+                voiceCallState.callId = data.callId;
+            }
+            if (voiceCallState.status === "outgoing") {
+                const statusEl = document.getElementById("m4CallStatus");
+                if (statusEl) statusEl.textContent = "Đang đổ chuông...";
+            }
+        });
+
+        socket.on("voice_call_busy", data => {
+            showToast(data?.message || "Người dùng đang trong cuộc gọi khác.", "warning");
+            if (voiceCallState.status !== "idle") {
+                endVoiceCall("busy", false);
+            }
+        });
+
+        socket.on("voice_call_handled", data => {
+            if (voiceCallState.status === "incoming") {
+                if (!data?.callId || !voiceCallState.callId || data.callId === voiceCallState.callId) {
+                    endVoiceCall("handled", false);
+                }
+            }
+        });
 
         socket.on("voice_call_offer", data => {
             if (!data?.from || !data?.offer) return;
 
             if (voiceCallState.status !== "idle") {
                 socket.emit("voice_call_end", {
+                    callId: data.callId || "",
                     to: data.from,
                     reason: "busy"
                 });
@@ -5507,6 +5603,7 @@ const M4_BADGE_CATALOG = [
                 avatarCache.set(normalize(data.from), data.fromAvatar);
             }
 
+            voiceCallState.callId = data.callId || "";
             voiceCallState.status = "incoming";
             voiceCallState.peerUsername = data.from;
             voiceCallState.peerAvatar = data.fromAvatar || avatarCache.get(normalize(data.from)) || getInitial(data.from);
@@ -5517,6 +5614,15 @@ const M4_BADGE_CATALOG = [
 
             renderVoiceCallModal();
             startVoiceRingtone("incoming");
+            showToast(`📞 ${data.from} đang gọi cho bạn...`, "info");
+            if (document.hidden) {
+                showDesktopCallNotification("Cuộc gọi đến - M4 Chat", `${data.from} đang gọi thoại cho bạn`);
+            }
+            socket.emit("voice_call_ringing", {
+                callId: voiceCallState.callId,
+                to: data.from,
+                callType: data.callType || "audio"
+            });
         });
 
         socket.on("voice_call_answer", async data => {
@@ -6559,6 +6665,38 @@ const M4_BADGE_CATALOG = [
        AVATAR UPLOAD
     ===================================================== */
 
+    function compressAvatarDataUrl(dataUrl, maxSide = 512) {
+        return new Promise(resolve => {
+            if (!dataUrl || dataUrl.length < 450 * 1024 || dataUrl.startsWith("data:image/gif")) {
+                resolve(dataUrl);
+                return;
+            }
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const scale = Math.min(1, maxSide / Math.max(img.width || maxSide, img.height || maxSide));
+                    const w = Math.max(1, Math.round((img.width || maxSide) * scale));
+                    const h = Math.max(1, Math.round((img.height || maxSide) * scale));
+                    const canvas = document.createElement("canvas");
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext("2d");
+                    if (!ctx) {
+                        resolve(dataUrl);
+                        return;
+                    }
+                    ctx.drawImage(img, 0, 0, w, h);
+                    const compressed = canvas.toDataURL("image/jpeg", 0.88);
+                    resolve(compressed && compressed.length < dataUrl.length ? compressed : dataUrl);
+                } catch {
+                    resolve(dataUrl);
+                }
+            };
+            img.onerror = () => resolve(dataUrl);
+            img.src = dataUrl;
+        });
+    }
+
     avatarUpload?.addEventListener("change", () => {
         const file = avatarUpload.files?.[0];
 
@@ -6566,11 +6704,14 @@ const M4_BADGE_CATALOG = [
 
         readImageDataURL(
             file,
-            10 * 1024 * 1024,
-            avatar => {
-                currentUser.avatar = avatar;
-                updateCurrentUserUI();
-                updateAvatar(avatar);
+            15 * 1024 * 1024,
+            async rawAvatar => {
+                const avatar = await compressAvatarDataUrl(rawAvatar, 512);
+                if (currentUser) {
+                    currentUser.avatar = avatar;
+                    updateCurrentUserUI();
+                }
+                await updateAvatar(avatar);
             },
             err => showToast(err, "error")
         );
@@ -6578,13 +6719,38 @@ const M4_BADGE_CATALOG = [
         avatarUpload.value = "";
     });
 
-    function updateAvatar(avatar) {
-        if (!socket?.connected) {
-            showToast("Chưa kết nối máy chủ.", "error");
-            return;
-        }
+    async function updateAvatar(avatar) {
+        if (!avatar) return;
+        const previousAvatar = currentUser?.avatar || "";
 
-        socket.emit("update_avatar", { avatar });
+        try {
+            const res = await requestJSON("/api/avatar", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ avatar })
+            });
+
+            const savedAvatar = res?.avatar || res?.user?.avatar || avatar;
+            if (currentUser) {
+                currentUser.avatar = savedAvatar;
+                updateCurrentUserUI();
+                updateUserAvatar(currentUser.username, savedAvatar);
+            }
+            if (socket?.connected) {
+                socket.emit("update_avatar", { avatar: savedAvatar });
+            }
+            showToast("Đã lưu ảnh đại diện!", "success");
+        } catch (error) {
+            if (socket?.connected) {
+                socket.emit("update_avatar", { avatar });
+            } else {
+                if (currentUser && previousAvatar) {
+                    currentUser.avatar = previousAvatar;
+                    updateCurrentUserUI();
+                }
+                showToast(error.message || "Không thể lưu ảnh đại diện.", "error");
+            }
+        }
     }
 
     /* =====================================================
