@@ -643,13 +643,25 @@
             overflow: hidden;
         }
 
+        #legacyChatApp .user-panel-info {
+            min-width: 0 !important;
+            flex: 1 !important;
+        }
+
         #legacyChatApp .user-panel-info strong {
             display: flex !important;
             align-items: center !important;
+            gap: 4px !important;
             font-size: 13px !important;
             white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            overflow: visible !important;
+        }
+
+        #legacyChatApp .chat-header-actions {
+            display: flex !important;
+            align-items: center !important;
+            gap: 8px !important;
+            flex-shrink: 0 !important;
         }
 
         #legacyChatApp .user-panel-info span {
@@ -858,10 +870,17 @@
             flex-shrink: 0;
         }
 
+        #socialApp .topbar-actions [hidden] {
+            display: none !important;
+        }
+
         #socialApp .topbar-actions button,
         #socialApp .topbar-actions a {
-            width: 32px !important;
+            min-width: 32px !important;
+            width: auto !important;
             height: 32px !important;
+            padding: 0 8px !important;
+            gap: 6px !important;
             border-radius: 6px !important;
             border: 1px solid var(--m4-border) !important;
             background: var(--m4-bg-elevated) !important;
@@ -869,6 +888,7 @@
             display: inline-flex !important;
             align-items: center !important;
             justify-content: center !important;
+            white-space: nowrap !important;
             cursor: pointer;
             box-shadow: none !important;
             text-decoration: none !important;
@@ -1554,11 +1574,7 @@
             <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
         </a>
 
-        <div class="server-bottom">
-            <button class="server-icon" id="chatSettingsShortcut" type="button" title="Cài đặt">
-                <svg class="m4-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            </button>
-        </div>
+        <!-- Đã chuyển nút Cài đặt lên thanh trên cùng để tránh trùng lặp -->
     </aside>
 
     <aside class="dm-sidebar">
@@ -1568,11 +1584,13 @@
                 <button id="mobileDmFeedBtn" class="header-add mobile-dm-feed-btn" type="button" title="Bảng tin">
                     <svg class="m4-ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
                 </button>
-                <a href="/nitro.html" class="header-add m4-nitro-trigger" title="Ví & M4 Nitro">
-                    <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-                </a>
+
                 <button id="openAddFriend" class="header-add" type="button" title="Thêm bạn">
                     <svg class="m4-ico" viewBox="0 0 24 24"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></svg>
+                </button>
+
+                <button id="settingsButton" class="header-add" type="button" title="Cài đặt">
+                    <svg class="m4-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 </button>
             </div>
         </div>
@@ -1613,14 +1631,8 @@
                 <strong id="usernameText">Đang tải...</strong>
                 <span>● Online</span>
             </div>
-            <a href="/nitro.html" id="openNitroPanelBtn" class="user-panel-button m4-nitro-trigger" title="M4 Nitro & Ví">
-                <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            </a>
             <button id="soundButton" class="user-panel-button" type="button" title="Âm thanh">
                 <svg class="m4-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-            </button>
-            <button id="settingsButton" class="user-panel-button" type="button" title="Cài đặt">
-                <svg class="m4-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </button>
         </div>
     </aside>
@@ -1646,9 +1658,6 @@
                 <button id="switchToSocialTop" class="m4-page-switch" type="button" title="Mở Bảng tin M4 Chat">
                     <svg class="m4-ico" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
                     <span>Bảng tin</span>
-                </button>
-                <button id="startVoiceCallBtn" class="m4-page-switch m4-call-trigger" type="button" title="Gọi thoại" hidden>
-                    <svg class="m4-ico" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
                 </button>
             </div>
         </header>
@@ -1884,6 +1893,7 @@
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/app.js"></script>
+<script src="/i18n-100.js"></script>
 
 <script>
 (() => {
@@ -2405,5 +2415,28 @@
 })();
 </script>
 
+<script>
+(() => {
+    function placeVoiceCallBtn() {
+        const callBtn = document.getElementById("voiceCallButton");
+        const actions = document.querySelector("#legacyChatApp .chat-header-actions");
+        const switchBtn = document.getElementById("switchToSocialTop");
+        if (!callBtn || !actions) return;
+        if (callBtn.parentElement !== actions) {
+            if (switchBtn && switchBtn.parentElement === actions) {
+                actions.insertBefore(callBtn, switchBtn);
+            } else {
+                actions.insertBefore(callBtn, document.getElementById("settingsButton") || null);
+            }
+        }
+    }
+    placeVoiceCallBtn();
+    document.addEventListener("DOMContentLoaded", placeVoiceCallBtn);
+    const header = document.querySelector("#legacyChatApp .chat-header");
+    if (header) {
+        new MutationObserver(placeVoiceCallBtn).observe(header, { childList: true, subtree: true });
+    }
+})();
+</script>
 </body>
 </html>
