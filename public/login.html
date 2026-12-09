@@ -7,6 +7,77 @@
   <title>Đăng nhập • M4 Chat</title>
   <link rel="icon" href="https://files.catbox.moe/w6bjo8.png">
   <link rel="stylesheet" href="/login.css">
+  <style>
+    .server-select-box {
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .server-select-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      color: #a1a1aa;
+    }
+    .server-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: #4ade80;
+      font-weight: 600;
+    }
+    .server-status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #4ade80;
+      box-shadow: 0 0 8px rgba(74, 222, 128, 0.7);
+    }
+    .server-select-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .server-select-control {
+      flex: 1;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: #111114;
+      color: #f4f4f5;
+      font-size: 13px;
+      font-weight: 500;
+      outline: none;
+      cursor: pointer;
+    }
+    .server-select-control:focus {
+      border-color: #3b82f6;
+    }
+    .server-custom-input {
+      width: 100%;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: #09090b;
+      color: #f4f4f5;
+      font-size: 12.5px;
+      box-sizing: border-box;
+      outline: none;
+    }
+    .server-custom-input.hidden {
+      display: none;
+    }
+  </style>
 </head>
 <body>
   <div class="login-page">
@@ -66,6 +137,32 @@
           <a href="/register.html">Tạo tài khoản</a>
         </div>
 
+        <div class="server-select-box" id="serverSelectorBox">
+          <div class="server-select-header">
+            <span>Chọn Server kết nối</span>
+            <span class="server-status-pill" id="serverStatusPill">
+              <span class="server-status-dot"></span>
+              <span id="serverStatusText">Sẵn sàng</span>
+            </span>
+          </div>
+          <div class="server-select-row">
+            <select id="serverSelect" class="server-select-control" aria-label="Chọn Server">
+              <option value="">🌐 Server Chính (Mặc định)</option>
+              <option value="vn-1">🇻🇳 Server Việt Nam 1</option>
+              <option value="vn-2">🇻🇳 Server Việt Nam 2</option>
+              <option value="sg-1">🇸🇬 Server Singapore</option>
+              <option value="custom">⚙️ Nhập địa chỉ server khác...</option>
+            </select>
+          </div>
+          <input
+            id="customServerInput"
+            class="server-custom-input hidden"
+            type="url"
+            placeholder="https://ten-server-cua-ban.com"
+            autocomplete="off"
+          >
+        </div>
+
         <div class="security-note">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
@@ -83,6 +180,45 @@
     </footer>
   </div>
 
+  <script>
+    (() => {
+      const serverSelect = document.getElementById("serverSelect");
+      const customInput = document.getElementById("customServerInput");
+      const statusText = document.getElementById("serverStatusText");
+      if (!serverSelect) return;
+
+      const STORAGE_KEY = "m4_selected_server";
+      const CUSTOM_KEY = "m4_custom_server_url";
+
+      const saved = localStorage.getItem(STORAGE_KEY) || "";
+      const savedCustom = localStorage.getItem(CUSTOM_KEY) || "";
+
+      if (saved) serverSelect.value = saved;
+      if (savedCustom && customInput) customInput.value = savedCustom;
+
+      function syncServerUI() {
+        const val = serverSelect.value;
+        localStorage.setItem(STORAGE_KEY, val);
+        if (customInput) {
+          customInput.classList.toggle("hidden", val !== "custom");
+        }
+        if (statusText) {
+          statusText.textContent = val === "custom"
+            ? (customInput?.value?.trim() ? "Server tùy chỉnh" : "Chưa nhập URL")
+            : "Sẵn sàng";
+        }
+      }
+
+      serverSelect.addEventListener("change", syncServerUI);
+      customInput?.addEventListener("input", () => {
+        localStorage.setItem(CUSTOM_KEY, customInput.value.trim());
+        syncServerUI();
+      });
+
+      syncServerUI();
+    })();
+  </script>
   <script src="/login.js"></script>
+  <script src="/i18n-100.js"></script>
 </body>
 </html>
