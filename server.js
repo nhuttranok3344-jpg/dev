@@ -7154,6 +7154,222 @@ app.post("/api/admin/users/:username/grant", requireAdmin, async (req, res) => {
 });
 
 /* =========================================================
+   GOOGLE DRIVE AUTO BACKUP & AUTO RESTORE
+========================================================= */
+
+const M4_GDRIVE_CONFIG = {
+    webhookUrl: (process.env.GDRIVE_BACKUP_URL || "").trim(),
+    secret: (process.env.GDRIVE_BACKUP_SECRET || "").trim(),
+    intervalHours: Math.max(1, Number(process.env.GDRIVE_BACKUP_HOURS) || 2)
+};
+
+const M4_BACKUP_TABLES = [
+    "users",
+    "call_notifications",
+    "wallet_transactions",
+    "messages",
+    "friend_requests",
+    "friendships",
+    "posts",
+    "social_groups",
+    "group_members",
+    "group_messages",
+    "post_reactions",
+    "post_comments",
+    "post_reposts",
+    "stories",
+    "story_likes"
+];
+
+function m4IsDriveConfigured() {
+    return Boolean(M4_GDRIVE_CONFIG.webhookUrl && M4_GDRIVE_CONFIG.secret);
+}
+
+async function m4GetTableColumns(tableName) {
+    const res = await pool.query(
+        `SELECT column_name
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = $1
+         ORDER BY ordinal_position ASC`,
+        [tableName]
+    );
+    return res.rows.map(r => r.column_name);
+}
+
+async function m4BuildBackupSnapshot() {
+    const snapshot = {
+        app: "M4 Chat",
+        exportedAt: new Date().toISOString(),
+        tables: {}
+    };
+    for (const table of M4_BACKUP_TABLES) {
+        const columns = await m4GetTableColumns(table);
+        if (!columns.length) continue;
+        const { rows } = await pool.query(`SELECT * FROM "${table}"`);
+        snapshot.tables[table] = { columns, rows };
+    }
+    return snapshot;
+}
+
+async function m4ApplyBackupSnapshot(snapshot) {
+    if (!snapshot || typeof snapshot !== "object" || !snapshot.tables) {
+        throw new Error("Dữ liệu sao lưu từ Google Drive không hợp lệ.");
+    }
+    const summary = {};
+    for (const table of M4_BACKUP_TABLES) {
+        const block = snapshot.tables[table];
+        if (!block || !Array.isArray(block.rows) || !block.rows.length) {
+            summary[table] = 0;
+            continue;
+        }
+        const targetCols = await m4GetTableColumns(table);
+        const validCols = (block.columns || Object.keys(block.rows[0])).filter(c =>
+            targetCols.includes(c)
+        );
+        if (!validCols.length) {
+            summary[table] = 0;
+            continue;
+        }
+
+        const colSql = validCols.map(c => `"${c}"`).join(", ");
+        const paramSql = validCols.map((_, idx) => `$${idx + 1}`).join(", ");
+        const insertSql = `INSERT INTO "${table}" (${colSql}) VALUES (${paramSql}) ON CONFLICT DO NOTHING`;
+
+        let inserted = 0;
+        for (const row of block.rows) {
+            const values = validCols.map(c => (row[c] === undefined ? null : row[c]));
+            const r = await pool.query(insertSql, values);
+            inserted += r.rowCount || 0;
+        }
+        summary[table] = inserted;
+    }
+    return summary;
+}
+
+async function m4RunBackupToDrive(reason = "scheduled") {
+    if (!m4IsDriveConfigured()) {
+        return { ok: false, error: "Chưa cấu hình GDRIVE_BACKUP_URL hoặc GDRIVE_BACKUP_SECRET." };
+    }
+    try {
+        const snapshot = await m4BuildBackupSnapshot();
+        const userCount = snapshot.tables?.users?.rows?.length || 0;
+        if (userCount === 0) {
+            console.log(`[GDRIVE BACKUP] Bỏ qua (${reason}) vì bảng users đang trống.`);
+            return { ok: true, skipped: true };
+        }
+
+        const res = await fetch(M4_GDRIVE_CONFIG.webhookUrl, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+                secret: M4_GDRIVE_CONFIG.secret,
+                snapshot
+            }),
+            redirect: "follow"
+        });
+
+        const data = await res.json();
+        if (!data.ok) {
+            throw new Error(data.error || "Apps Script trả về lỗi.");
+        }
+
+        console.log(`[GDRIVE BACKUP] Đã lưu lên Google Drive thành công (${userCount} users, lý do: ${reason}).`);
+        return { ok: true, users: userCount, savedAt: data.savedAt };
+    } catch (err) {
+        console.error("[GDRIVE BACKUP ERROR]", err.message || err);
+        return { ok: false, error: err.message };
+    }
+}
+
+async function m4FetchSnapshotFromDrive() {
+    const url = `${M4_GDRIVE_CONFIG.webhookUrl}?secret=${encodeURIComponent(M4_GDRIVE_CONFIG.secret)}`;
+    const res = await fetch(url, { method: "GET", redirect: "follow" });
+    const data = await res.json();
+    if (data && data.ok === false) {
+        throw new Error(data.error || "Không đọc được file backup trên Drive.");
+    }
+    return data;
+}
+
+async function m4AutoRestoreFromDriveIfEmpty() {
+    if (!m4IsDriveConfigured()) return;
+    try {
+        const check = await pool.query("SELECT COUNT(*)::int AS total FROM users");
+        const currentUsers = check.rows[0]?.total || 0;
+        if (currentUsers > 0) return;
+
+        console.log("[GDRIVE RESTORE] SQL mới đang trống -> Đang tải m4_chat_latest.json từ Google Drive...");
+        const snapshot = await m4FetchSnapshotFromDrive();
+        const summary = await m4ApplyBackupSnapshot(snapshot);
+        console.log("[GDRIVE RESTORE] Đã khôi phục toàn bộ dữ liệu từ Google Drive:", summary);
+    } catch (err) {
+        console.error("[GDRIVE AUTO RESTORE ERROR]", err.message || err);
+    }
+}
+
+function m4StartDriveBackupScheduler() {
+    if (!m4IsDriveConfigured()) {
+        console.log("[GDRIVE BACKUP] Chưa cấu hình GDRIVE_BACKUP_URL / GDRIVE_BACKUP_SECRET.");
+        return;
+    }
+    setTimeout(() => m4RunBackupToDrive("startup"), 15 * 1000);
+    setInterval(() => m4RunBackupToDrive("interval"), M4_GDRIVE_CONFIG.intervalHours * 60 * 60 * 1000);
+}
+
+app.get("/admin/backup", (req, res) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    return res.send(`<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>M4 Chat • Google Drive Backup</title>
+  <style>
+    body{margin:0;padding:24px;background:#07090f;color:#eef2ff;font-family:system-ui,sans-serif}
+    .box{max-width:560px;margin:0 auto;background:#101522;border:1px solid #26314a;border-radius:16px;padding:22px}
+    h2{margin:0 0 8px;font-size:20px}
+    p{color:#9aa7c7;font-size:14px;line-height:1.5}
+    .btn{display:inline-block;padding:11px 16px;border-radius:10px;border:none;font-weight:600;cursor:pointer;text-decoration:none;font-size:14px;margin:6px 6px 0 0}
+    .btn-cyan{background:#00d2ff;color:#041019}
+    .btn-green{background:#22c55e;color:#04130a}
+    pre{background:#070a12;padding:12px;border-radius:10px;font-size:12px;overflow:auto;color:#7dd3fc;margin-top:14px}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Sao lưu & Khôi phục qua Google Drive</h2>
+    <p>Đăng nhập trang <b>/admin</b> trước khi bấm nút. Chu kỳ tự động hiện tại: <b>${M4_GDRIVE_CONFIG.intervalHours} giờ/lần</b>.</p>
+    <button class="btn btn-cyan" onclick="callApi('/api/admin/gdrive/backup-now')">Sao lưu lên Drive ngay</button>
+    <button class="btn btn-green" onclick="callApi('/api/admin/gdrive/restore-now')">Khôi phục từ Drive vào SQL hiện tại</button>
+    <pre id="log">Sẵn sàng...</pre>
+  </div>
+  <script>
+    async function callApi(url) {
+      document.getElementById("log").textContent = "Đang xử lý...";
+      const r = await fetch(url, { method: "POST" });
+      document.getElementById("log").textContent = JSON.stringify(await r.json(), null, 2);
+    }
+  </script>
+</body>
+</html>`);
+});
+
+app.post("/api/admin/gdrive/backup-now", requireAdmin, async (req, res) => {
+    const result = await m4RunBackupToDrive("manual");
+    return res.status(result.ok ? 200 : 500).json(result);
+});
+
+app.post("/api/admin/gdrive/restore-now", requireAdmin, async (req, res) => {
+    try {
+        const snapshot = await m4FetchSnapshotFromDrive();
+        const summary = await m4ApplyBackupSnapshot(snapshot);
+        return res.json({ ok: true, restored: summary, exportedAt: snapshot.exportedAt });
+    } catch (err) {
+        return res.status(500).json({ ok: false, error: err.message });
+    }
+});
+
+/* =========================================================
    API 404
 ========================================================= */
 
@@ -7190,6 +7406,8 @@ app.use((err, req, res, next) => {
 async function startServer() {
     try {
         await initDatabase();
+        await m4AutoRestoreFromDriveIfEmpty();
+        m4StartDriveBackupScheduler();
 
         server.listen(PORT, "0.0.0.0", () => {
             console.log("");
@@ -7205,6 +7423,7 @@ async function startServer() {
             console.log("24H STORIES & VIDEO: ENABLED");
             console.log("SOCIAL GROUPS, ROLES & GROUP CHAT: ENABLED");
             console.log("WALLET & NITRO ENGINE: ENABLED");
+            console.log("GOOGLE DRIVE AUTO BACKUP:", m4IsDriveConfigured() ? "ENABLED" : "STANDBY");
             console.log("======================================");
             console.log("");
         });
@@ -7233,6 +7452,7 @@ async function shutdown(signal) {
             server.close(resolve);
         });
 
+        await m4RunBackupToDrive("shutdown");
         await pool.end();
 
         console.log("[SERVER] Closed.");
