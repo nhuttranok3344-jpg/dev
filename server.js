@@ -7154,7 +7154,7 @@ app.post("/api/admin/users/:username/grant", requireAdmin, async (req, res) => {
 });
 
 /* =========================================================
-   GOOGLE DRIVE AUTO BACKUP & AUTO RESTORE
+   GOOGLE DRIVE AUTO BACKUP & AUTO RESTORE (TỐI ƯU 512MB RAM)
 ========================================================= */
 
 const M4_GDRIVE_CONFIG = {
@@ -7181,19 +7181,26 @@ const M4_BACKUP_TABLES = [
     "story_likes"
 ];
 
+let m4IsBackingUp = false;
+
 function m4IsDriveConfigured() {
     return Boolean(M4_GDRIVE_CONFIG.webhookUrl && M4_GDRIVE_CONFIG.secret);
 }
 
-async function m4GetTableColumns(tableName) {
+async function m4GetTableColumnsMeta(tableName) {
     const res = await pool.query(
-        `SELECT column_name
+        `SELECT column_name, data_type
          FROM information_schema.columns
          WHERE table_schema = 'public' AND table_name = $1
          ORDER BY ordinal_position ASC`,
         [tableName]
     );
-    return res.rows.map(r => r.column_name);
+    return res.rows;
+}
+
+async function m4GetTableColumns(tableName) {
+    const meta = await m4GetTableColumnsMeta(tableName);
+    return meta.map(r => r.column_name);
 }
 
 async function m4BuildBackupSnapshot() {
@@ -7203,9 +7210,22 @@ async function m4BuildBackupSnapshot() {
         tables: {}
     };
     for (const table of M4_BACKUP_TABLES) {
-        const columns = await m4GetTableColumns(table);
-        if (!columns.length) continue;
-        const { rows } = await pool.query(`SELECT * FROM "${table}"`);
+        const colsMeta = await m4GetTableColumnsMeta(table);
+        if (!colsMeta.length) continue;
+
+        const columns = colsMeta.map(c => c.column_name);
+        const selectExprs = colsMeta.map(c => {
+            const col = c.column_name;
+            if (c.data_type === "text" || c.data_type === "character varying") {
+                if (col === "shared_post") {
+                    return `CASE WHEN LENGTH("${col}") > 150000 THEN '' ELSE "${col}" END AS "${col}"`;
+                }
+                return `CASE WHEN LENGTH("${col}") > 150000 AND "${col}" LIKE 'data:%' THEN '' ELSE "${col}" END AS "${col}"`;
+            }
+            return `"${col}"`;
+        });
+
+        const { rows } = await pool.query(`SELECT ${selectExprs.join(", ")} FROM "${table}"`);
         snapshot.tables[table] = { columns, rows };
     }
     return snapshot;
@@ -7250,21 +7270,29 @@ async function m4RunBackupToDrive(reason = "scheduled") {
     if (!m4IsDriveConfigured()) {
         return { ok: false, error: "Chưa cấu hình GDRIVE_BACKUP_URL hoặc GDRIVE_BACKUP_SECRET." };
     }
+    if (m4IsBackingUp) {
+        return { ok: true, skipped: true, reason: "already_running" };
+    }
+    m4IsBackingUp = true;
     try {
-        const snapshot = await m4BuildBackupSnapshot();
-        const userCount = snapshot.tables?.users?.rows?.length || 0;
+        const userCheck = await pool.query("SELECT COUNT(*)::int AS total FROM users");
+        const userCount = userCheck.rows[0]?.total || 0;
         if (userCount === 0) {
             console.log(`[GDRIVE BACKUP] Bỏ qua (${reason}) vì bảng users đang trống.`);
             return { ok: true, skipped: true };
         }
 
+        const snapshot = await m4BuildBackupSnapshot();
+        const bodyStr = JSON.stringify({
+            secret: M4_GDRIVE_CONFIG.secret,
+            snapshot
+        });
+        const sizeMB = (Buffer.byteLength(bodyStr, "utf8") / 1024 / 1024).toFixed(2);
+
         const res = await fetch(M4_GDRIVE_CONFIG.webhookUrl, {
             method: "POST",
             headers: { "Content-Type": "text/plain;charset=utf-8" },
-            body: JSON.stringify({
-                secret: M4_GDRIVE_CONFIG.secret,
-                snapshot
-            }),
+            body: bodyStr,
             redirect: "follow"
         });
 
@@ -7273,11 +7301,13 @@ async function m4RunBackupToDrive(reason = "scheduled") {
             throw new Error(data.error || "Apps Script trả về lỗi.");
         }
 
-        console.log(`[GDRIVE BACKUP] Đã lưu lên Google Drive thành công (${userCount} users, lý do: ${reason}).`);
-        return { ok: true, users: userCount, savedAt: data.savedAt };
+        console.log(`[GDRIVE BACKUP] Đã lưu lên Google Drive thành công (${userCount} users, ${sizeMB} MB, lý do: ${reason}).`);
+        return { ok: true, users: userCount, sizeMB, savedAt: data.savedAt };
     } catch (err) {
         console.error("[GDRIVE BACKUP ERROR]", err.message || err);
         return { ok: false, error: err.message };
+    } finally {
+        m4IsBackingUp = false;
     }
 }
 
@@ -7312,7 +7342,7 @@ function m4StartDriveBackupScheduler() {
         console.log("[GDRIVE BACKUP] Chưa cấu hình GDRIVE_BACKUP_URL / GDRIVE_BACKUP_SECRET.");
         return;
     }
-    setTimeout(() => m4RunBackupToDrive("startup"), 15 * 1000);
+    setTimeout(() => m4RunBackupToDrive("startup"), 30 * 1000);
     setInterval(() => m4RunBackupToDrive("interval"), M4_GDRIVE_CONFIG.intervalHours * 60 * 60 * 1000);
 }
 
