@@ -4,6 +4,112 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
     <title>M4 Admin — Quản lý khóa tài khoản</title>
+    <script id="m4-render-admin-bridge">
+    (() => {
+        const RENDER_BASE = "https://m4chat-site.onrender.com";
+        const ADMIN_TOKEN_KEY = "m4_admin_token";
+        window.M4_API_BASE = RENDER_BASE;
+
+        function getAdminToken() {
+            try { return localStorage.getItem(ADMIN_TOKEN_KEY) || ""; } catch { return ""; }
+        }
+
+        function saveAdminToken(token) {
+            try {
+                if (token) localStorage.setItem(ADMIN_TOKEN_KEY, String(token));
+            } catch {}
+        }
+
+        function clearAdminToken() {
+            try { localStorage.removeItem(ADMIN_TOKEN_KEY); } catch {}
+        }
+
+        function toRenderUrl(rawUrl) {
+            if (typeof rawUrl !== "string") return rawUrl;
+            if (rawUrl.startsWith("/api/") || rawUrl.startsWith("/uploads/") || rawUrl.startsWith("/socket.io/")) {
+                return RENDER_BASE + rawUrl;
+            }
+            return rawUrl;
+        }
+
+        const rawFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+            let url = typeof input === "string" ? input : (input?.url || "");
+            const rewritten = toRenderUrl(url);
+            const isBackend = typeof rewritten === "string" && (
+                rewritten.startsWith(RENDER_BASE) ||
+                url.startsWith("/api/") ||
+                url.startsWith("/uploads/")
+            );
+
+            let nextInput = input;
+            let nextInit = init ? { ...init } : {};
+
+            if (isBackend) {
+                if (typeof input === "string") {
+                    nextInput = rewritten;
+                } else if (input instanceof Request && rewritten !== url) {
+                    nextInput = new Request(rewritten, input);
+                }
+
+                if (!nextInit.credentials) {
+                    nextInit.credentials = "include";
+                }
+
+                const adminToken = getAdminToken();
+                if (adminToken) {
+                    const headers = new Headers(nextInit.headers || (input instanceof Request ? input.headers : undefined));
+                    if (!headers.has("X-Admin-Token")) {
+                        headers.set("X-Admin-Token", adminToken);
+                    }
+                    nextInit.headers = headers;
+                }
+            }
+
+            const response = await rawFetch(nextInput, nextInit);
+
+            if (isBackend) {
+                if (String(rewritten).includes("/api/admin/logout")) {
+                    clearAdminToken();
+                } else {
+                    response.clone().json().then(data => {
+                        if (data && typeof data.adminToken === "string" && data.adminToken) {
+                            saveAdminToken(data.adminToken);
+                        }
+                    }).catch(() => {});
+                }
+            }
+
+            return response;
+        };
+
+        let _ioImpl = null;
+        function wrappedIo(uri, opts) {
+            if (!_ioImpl) throw new Error("Socket.IO client not loaded yet");
+            const adminToken = getAdminToken();
+            if (typeof uri === "string") {
+                const target = uri.startsWith("/") ? (RENDER_BASE + uri) : uri;
+                const nextOpts = Object.assign({ withCredentials: true }, opts || {});
+                if (adminToken) nextOpts.auth = Object.assign({ adminToken }, nextOpts.auth || {});
+                return _ioImpl(target, nextOpts);
+            }
+            const nextOpts = Object.assign({ withCredentials: true }, uri || {});
+            if (adminToken) nextOpts.auth = Object.assign({ adminToken }, nextOpts.auth || {});
+            return _ioImpl(RENDER_BASE, nextOpts);
+        }
+
+        Object.defineProperty(window, "io", {
+            configurable: true,
+            get() { return _ioImpl ? wrappedIo : undefined; },
+            set(fn) {
+                _ioImpl = fn;
+                if (fn && typeof fn === "function") {
+                    Object.assign(wrappedIo, fn);
+                }
+            }
+        });
+    })();
+    </script>
     <link rel="icon" type="image/png" href="https://files.catbox.moe/w6bjo8.png">
     <style>
         :root {
@@ -818,7 +924,7 @@
 
     <div id="toastContainer" class="toast-container"></div>
 
-    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://m4chat-site.onrender.com/socket.io/socket.io.js"></script>
     <script>
         "use strict";
 
@@ -1117,7 +1223,7 @@
 
         function initSocket() {
             if (state.socket || typeof io !== "function") return;
-            state.socket = io({ transports: ["websocket", "polling"], withCredentials: true });
+            state.socket = io("https://m4chat-site.onrender.com", { transports: ["websocket", "polling"], withCredentials: true });
 
             state.socket.on("user_banned", data => {
                 if (!data?.username) return;
