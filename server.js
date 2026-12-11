@@ -246,6 +246,25 @@ app.use(express.urlencoded({
     limit: "100mb"
 }));
 app.use(cookieParser());
+
+const ALLOWED_ORIGINS = [
+    "https://m4chatxyz.web.app",
+    "https://m4chatxyz.firebaseapp.com"
+];
+
+app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (ALLOWED_ORIGINS.includes(origin)) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Access-Control-Allow-Credentials", "true");
+        res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Admin-Token");
+    }
+    if (req.method === "OPTIONS") {
+        return res.sendStatus(204);
+    }
+    next();
+});
 app.use(express.static(PUBLIC_DIR));
 
 /* =========================================================
@@ -1242,7 +1261,10 @@ function createToken(user) {
 }
 
 function getTokenFromRequest(req) {
-    return req.cookies?.m4_token || "";
+    if (req.cookies?.m4_token) return req.cookies.m4_token;
+    const auth = req.headers?.authorization || "";
+    if (auth.startsWith("Bearer ")) return auth.slice(7).trim();
+    return "";
 }
 
 function verifyToken(token) {
@@ -1302,13 +1324,13 @@ async function requireAuth(req, res, next) {
     }
 }
 
+const IS_HTTPS_PROD = process.env.NODE_ENV === "production" || Boolean(process.env.RENDER);
+
 function setAuthCookie(res, token) {
     res.cookie("m4_token", token, {
         httpOnly: true,
-        sameSite: process.env.NODE_ENV === "production"
-            ? "none"
-            : "lax",
-        secure: process.env.NODE_ENV === "production",
+        sameSite: IS_HTTPS_PROD ? "none" : "lax",
+        secure: IS_HTTPS_PROD,
         maxAge: 30 * 24 * 60 * 60 * 1000,
         path: "/"
     });
@@ -1317,10 +1339,8 @@ function setAuthCookie(res, token) {
 function clearAuthCookie(res) {
     res.clearCookie("m4_token", {
         httpOnly: true,
-        sameSite: process.env.NODE_ENV === "production"
-            ? "none"
-            : "lax",
-        secure: process.env.NODE_ENV === "production",
+        sameSite: IS_HTTPS_PROD ? "none" : "lax",
+        secure: IS_HTTPS_PROD,
         path: "/"
     });
 }
@@ -1382,10 +1402,8 @@ function createAdminToken() {
 function setAdminCookie(res, token) {
     res.cookie("m4_admin_token", token, {
         httpOnly: true,
-        sameSite: process.env.NODE_ENV === "production"
-            ? "none"
-            : "lax",
-        secure: process.env.NODE_ENV === "production",
+        sameSite: IS_HTTPS_PROD ? "none" : "lax",
+        secure: IS_HTTPS_PROD,
         maxAge: 12 * 60 * 60 * 1000,
         path: "/"
     });
@@ -1394,17 +1412,15 @@ function setAdminCookie(res, token) {
 function clearAdminCookie(res) {
     res.clearCookie("m4_admin_token", {
         httpOnly: true,
-        sameSite: process.env.NODE_ENV === "production"
-            ? "none"
-            : "lax",
-        secure: process.env.NODE_ENV === "production",
+        sameSite: IS_HTTPS_PROD ? "none" : "lax",
+        secure: IS_HTTPS_PROD,
         path: "/"
     });
 }
 
 function hasValidAdminSession(req) {
     try {
-        const token = req.cookies?.m4_admin_token;
+        const token = req.cookies?.m4_admin_token || req.headers?.["x-admin-token"] || "";
         if (!token) return false;
         const payload = jwt.verify(token, JWT_SECRET);
         return payload?.role === "m4_super_admin";
@@ -1668,11 +1684,13 @@ app.post("/api/register", async (req, res) => {
 
         const requestedLang = normalizeLanguage(req.body?.language || req.cookies?.m4_lang || "vi");
         const user = await createUser(username, password, requestedLang);
-        setAuthCookie(res, createToken(user));
+        const token = createToken(user);
+        setAuthCookie(res, token);
 
         return res.json({
             success: true,
             ok: true,
+            token,
             message: "Tạo tài khoản thành công.",
             user: {
                 username: user.username,
@@ -1755,11 +1773,13 @@ app.post("/api/login", async (req, res) => {
 
         user.lastLogin = loginTime;
         user.language = effectiveLang;
-        setAuthCookie(res, createToken(user));
+        const token = createToken(user);
+        setAuthCookie(res, token);
 
         return res.json({
             success: true,
             ok: true,
+            token,
             message: "Đăng nhập thành công.",
             user: {
                 username: user.username,
@@ -1840,8 +1860,8 @@ app.post("/api/language", async (req, res) => {
     try {
         const lang = normalizeLanguage(req.body?.language || "vi");
         res.cookie("m4_lang", lang, {
-            sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
-            secure: process.env.NODE_ENV === "production",
+            sameSite: IS_HTTPS_PROD ? "none" : "lax",
+            secure: IS_HTTPS_PROD,
             maxAge: 365 * 24 * 60 * 60 * 1000,
             path: "/"
         });
@@ -1959,7 +1979,8 @@ app.post("/api/change-username", requireAuth, async (req, res) => {
             newUsername
         );
 
-        setAuthCookie(res, createToken(updatedUser));
+        const token = createToken(updatedUser);
+        setAuthCookie(res, token);
 
         const oldKey = normalizeUsername(oldUsername);
         const newKey = normalizeUsername(updatedUser.username);
@@ -1993,6 +2014,7 @@ app.post("/api/change-username", requireAuth, async (req, res) => {
         return res.json({
             success: true,
             ok: true,
+            token,
             message: "Đổi username thành công.",
             user: {
                 username: updatedUser.username,
@@ -6375,11 +6397,13 @@ app.post("/api/admin/login", (req, res) => {
     }
 
     adminLoginAttempts.delete(ip);
-    setAdminCookie(res, createAdminToken());
+    const adminToken = createAdminToken();
+    setAdminCookie(res, adminToken);
 
     return res.json({
         ok: true,
         success: true,
+        adminToken,
         message: "Đăng nhập Admin thành công."
     });
 });
