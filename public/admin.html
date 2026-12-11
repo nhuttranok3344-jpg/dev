@@ -4,6 +4,86 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>M4 Admin</title>
+    <script id="m4-render-admin-bridge">
+    (() => {
+        const RENDER_BASE = "https://m4chat-site.onrender.com";
+        const ADMIN_TOKEN_KEY = "m4_admin_token";
+        window.M4_API_BASE = RENDER_BASE;
+
+        function getAdminToken() {
+            try { return localStorage.getItem(ADMIN_TOKEN_KEY) || ""; } catch { return ""; }
+        }
+
+        function saveAdminToken(token) {
+            try {
+                if (token) localStorage.setItem(ADMIN_TOKEN_KEY, String(token));
+            } catch {}
+        }
+
+        function clearAdminToken() {
+            try { localStorage.removeItem(ADMIN_TOKEN_KEY); } catch {}
+        }
+
+        function toRenderUrl(rawUrl) {
+            if (typeof rawUrl !== "string") return rawUrl;
+            if (rawUrl.startsWith("/api/") || rawUrl.startsWith("/uploads/")) {
+                return RENDER_BASE + rawUrl;
+            }
+            return rawUrl;
+        }
+
+        const rawFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+            let url = typeof input === "string" ? input : (input?.url || "");
+            const rewritten = toRenderUrl(url);
+            const isBackend = typeof rewritten === "string" && (
+                rewritten.startsWith(RENDER_BASE) ||
+                url.startsWith("/api/") ||
+                url.startsWith("/uploads/")
+            );
+
+            let nextInput = input;
+            let nextInit = init ? { ...init } : {};
+
+            if (isBackend) {
+                if (typeof input === "string") {
+                    nextInput = rewritten;
+                } else if (input instanceof Request && rewritten !== url) {
+                    nextInput = new Request(rewritten, input);
+                }
+
+                if (!nextInit.credentials) {
+                    nextInit.credentials = "include";
+                }
+
+                const adminToken = getAdminToken();
+                if (adminToken) {
+                    const headers = new Headers(nextInit.headers || (input instanceof Request ? input.headers : undefined));
+                    if (!headers.has("X-Admin-Token")) {
+                        headers.set("X-Admin-Token", adminToken);
+                    }
+                    nextInit.headers = headers;
+                }
+            }
+
+            const response = await rawFetch(nextInput, nextInit);
+
+            if (isBackend) {
+                if (String(rewritten).includes("/api/admin/logout")) {
+                    clearAdminToken();
+                } else {
+                    response.clone().json().then(data => {
+                        if (data && typeof data.adminToken === "string" && data.adminToken) {
+                            saveAdminToken(data.adminToken);
+                        }
+                    }).catch(() => {});
+                }
+            }
+
+            return response;
+        };
+    })();
+    </script>
     <link rel="icon" type="image/png" href="https://files.catbox.moe/w6bjo8.png">
     <style>
         :root {
