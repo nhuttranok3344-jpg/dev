@@ -1,0 +1,38 @@
+
+{
+  "hosting": {
+    "public": "public",
+    "cleanUrls": true,
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/admin",
+        "destination": "/admin.html"
+      },
+      {
+        "source": "/ban",
+        "destination": "/ban.html"
+      },
+      {
+        "source": "/login",
+        "destination": "/login.html"
+      },
+      {
+        "source": "/register",
+        "destination": "/register.html"
+      },
+      {
+        "source": "/nitro",
+        "destination": "/nitro.html"
+      },
+      {
+        "source": "/index",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}
