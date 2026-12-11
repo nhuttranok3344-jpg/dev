@@ -2,6 +2,12 @@
 
 document.addEventListener("DOMContentLoaded", () => {
 
+    const API_BASE =
+        window.M4_API_BASE || "https://m4chat-site.onrender.com";
+
+    const TOKEN_KEY =
+        "m4_auth_token";
+
     const loginForm =
         document.getElementById("loginForm");
 
@@ -173,9 +179,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
                 try {
 
+                    const language =
+                        localStorage.getItem("m4_lang") || "vi";
+
+                    const server =
+                        localStorage.getItem("m4_selected_server") || "VN";
+
                     const response =
                         await fetch(
-                            "/api/login",
+                            `${API_BASE}/api/login`,
                             {
                                 method: "POST",
 
@@ -190,7 +202,9 @@ document.addEventListener("DOMContentLoaded", () => {
                                 body:
                                     JSON.stringify({
                                         username,
-                                        password
+                                        password,
+                                        language,
+                                        server
                                     })
                             }
                         );
@@ -230,10 +244,14 @@ document.addEventListener("DOMContentLoaded", () => {
                     }
 
 
-                    /*
-                     * Server đã tạo cookie JWT.
-                     * Không lưu password/token vào localStorage.
-                     */
+                    if (data && typeof data.token === "string" && data.token) {
+                        try {
+                            localStorage.setItem(
+                                TOKEN_KEY,
+                                data.token
+                            );
+                        } catch {}
+                    }
 
                     showMessage("");
 
