@@ -6,9 +6,151 @@
     <meta name="theme-color" content="#09090b">
     <title>M4 Chat</title>
 
+    <script id="m4-render-bridge">
+    (() => {
+        const RENDER_BASE = "https://m4chat-site.onrender.com";
+        const TOKEN_KEY = "m4_auth_token";
+        window.M4_API_BASE = RENDER_BASE;
+
+        function getSavedToken() {
+            try { return localStorage.getItem(TOKEN_KEY) || ""; } catch { return ""; }
+        }
+
+        function saveToken(token) {
+            try {
+                if (token) localStorage.setItem(TOKEN_KEY, String(token));
+            } catch {}
+        }
+
+        function clearToken() {
+            try { localStorage.removeItem(TOKEN_KEY); } catch {}
+        }
+
+        function toRenderUrl(rawUrl) {
+            if (typeof rawUrl !== "string") return rawUrl;
+            if (rawUrl.startsWith("/api/") || rawUrl.startsWith("/uploads/") || rawUrl.startsWith("/socket.io/")) {
+                return RENDER_BASE + rawUrl;
+            }
+            return rawUrl;
+        }
+
+        const rawFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+            let url = typeof input === "string" ? input : (input?.url || "");
+            const rewritten = toRenderUrl(url);
+            const isBackend = typeof rewritten === "string" && (
+                rewritten.startsWith(RENDER_BASE) ||
+                url.startsWith("/api/") ||
+                url.startsWith("/uploads/")
+            );
+
+            let nextInput = input;
+            let nextInit = init ? { ...init } : {};
+
+            if (isBackend) {
+                if (typeof input === "string") {
+                    nextInput = rewritten;
+                } else if (input instanceof Request && rewritten !== url) {
+                    nextInput = new Request(rewritten, input);
+                }
+
+                if (!nextInit.credentials) {
+                    nextInit.credentials = "include";
+                }
+
+                const token = getSavedToken();
+                if (token) {
+                    const headers = new Headers(nextInit.headers || (input instanceof Request ? input.headers : undefined));
+                    if (!headers.has("Authorization")) {
+                        headers.set("Authorization", "Bearer " + token);
+                    }
+                    nextInit.headers = headers;
+                }
+            }
+
+            const response = await rawFetch(nextInput, nextInit);
+
+            if (isBackend) {
+                if (String(rewritten).includes("/api/logout")) {
+                    clearToken();
+                } else {
+                    response.clone().json().then(data => {
+                        if (data && typeof data.token === "string" && data.token) {
+                            saveToken(data.token);
+                        }
+                    }).catch(() => {});
+                }
+            }
+
+            return response;
+        };
+
+        function rewriteRelativeMedia(root = document) {
+            if (!root || !root.querySelectorAll) return;
+            root.querySelectorAll("img[src^='/uploads/'], video[src^='/uploads/'], source[src^='/uploads/'], a[href^='/uploads/']").forEach(el => {
+                if (el.hasAttribute("src")) {
+                    const s = el.getAttribute("src");
+                    if (s && s.startsWith("/uploads/")) el.setAttribute("src", RENDER_BASE + s);
+                }
+                if (el.hasAttribute("href")) {
+                    const h = el.getAttribute("href");
+                    if (h && h.startsWith("/uploads/")) el.setAttribute("href", RENDER_BASE + h);
+                }
+            });
+        }
+
+        const mediaObserver = new MutationObserver(mutations => {
+            for (const m of mutations) {
+                if (m.type === "attributes" && m.target) {
+                    rewriteRelativeMedia(m.target.parentElement || document);
+                } else {
+                    m.addedNodes.forEach(n => {
+                        if (n.nodeType === 1) rewriteRelativeMedia(n);
+                    });
+                }
+            }
+        });
+
+        if (document.documentElement) {
+            mediaObserver.observe(document.documentElement, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ["src", "href"]
+            });
+        }
+
+        let _ioImpl = null;
+        function wrappedIo(uri, opts) {
+            if (!_ioImpl) throw new Error("Socket.IO client not loaded yet");
+            const token = getSavedToken();
+            if (typeof uri === "string") {
+                const target = uri.startsWith("/") ? (RENDER_BASE + uri) : uri;
+                const nextOpts = Object.assign({ withCredentials: true }, opts || {});
+                if (token) nextOpts.auth = Object.assign({ token }, nextOpts.auth || {});
+                return _ioImpl(target, nextOpts);
+            }
+            const nextOpts = Object.assign({ withCredentials: true }, uri || {});
+            if (token) nextOpts.auth = Object.assign({ token }, nextOpts.auth || {});
+            return _ioImpl(RENDER_BASE, nextOpts);
+        }
+
+        Object.defineProperty(window, "io", {
+            configurable: true,
+            get() { return _ioImpl ? wrappedIo : undefined; },
+            set(fn) {
+                _ioImpl = fn;
+                if (fn && typeof fn === "function") {
+                    Object.assign(wrappedIo, fn);
+                }
+            }
+        });
+    })();
+    </script>
+
     <link rel="icon" type="image/png" href="https://files.catbox.moe/w6bjo8.png">
-    <link rel="stylesheet" href="/style.css">
-    <link rel="stylesheet" href="/social.css">
+    <link rel="stylesheet" href="https://m4chat-site.onrender.com/style.css">
+    <link rel="stylesheet" href="https://m4chat-site.onrender.com/social.css">
 
     <style id="m4-clean-theme">
         :root {
@@ -1935,8 +2077,8 @@
 </div>
 
 
-<script src="/socket.io/socket.io.js"></script>
-<script src="/i18n-100.js"></script>
+<script src="https://m4chat-site.onrender.com/socket.io/socket.io.js"></script>
+<script src="https://m4chat-site.onrender.com/i18n-100.js"></script>
 
 <!-- =========================================================
      ĐỒNG BỘ NGÔN NGỮ TỪ LOGIN.HTML SANG TOÀN BỘ INDEX.HTML & APP.JS
@@ -2880,7 +3022,7 @@
         const res = await origFetch(...args);
         try {
             const url = typeof args[0] === "string" ? args[0] : (args[0]?.url || "");
-            if (url.startsWith("/api/")) {
+            if (url.startsWith("/api/") || url.startsWith("https://m4chat-site.onrender.com/api/")) {
                 res.clone().json().then(json => {
                     ingestPayload(json);
                     syncAllAvatars();
@@ -2902,7 +3044,7 @@
 
         if (typeof window.io === "function") {
             try {
-                const nitroSocket = window.io({ withCredentials: true });
+                const nitroSocket = window.io("https://m4chat-site.onrender.com", { withCredentials: true });
                 nitroSocket.on("user_nitro_updated", payload => {
                     if (payload?.username) {
                         setUserNitro(
