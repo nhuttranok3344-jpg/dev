@@ -7,6 +7,91 @@
   <title>Tạo tài khoản • M4 Chat</title>
   <link rel="icon" href="https://files.catbox.moe/w6bjo8.png">
   <link rel="stylesheet" href="/register.css">
+  <script id="m4-render-auth-bridge">
+    (() => {
+      const RENDER_BASE = "https://m4chat-site.onrender.com";
+      const TOKEN_KEY = "m4_auth_token";
+      window.M4_API_BASE = RENDER_BASE;
+
+      function getSavedToken() {
+        try {
+          return localStorage.getItem(TOKEN_KEY) || "";
+        } catch {
+          return "";
+        }
+      }
+
+      function saveToken(token) {
+        try {
+          if (token) {
+            localStorage.setItem(TOKEN_KEY, String(token));
+          }
+        } catch {}
+      }
+
+      function clearToken() {
+        try {
+          localStorage.removeItem(TOKEN_KEY);
+        } catch {}
+      }
+
+      function toRenderUrl(rawUrl) {
+        if (typeof rawUrl !== "string") return rawUrl;
+        if (rawUrl.startsWith("/api/") || rawUrl.startsWith("/uploads/")) {
+          return RENDER_BASE + rawUrl;
+        }
+        return rawUrl;
+      }
+
+      const rawFetch = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        let url = typeof input === "string" ? input : (input?.url || "");
+        const rewritten = toRenderUrl(url);
+        const isBackend = typeof rewritten === "string" && (
+          rewritten.startsWith(RENDER_BASE) ||
+          url.startsWith("/api/") ||
+          url.startsWith("/uploads/")
+        );
+
+        let nextInput = input;
+        let nextInit = init ? { ...init } : {};
+
+        if (isBackend) {
+          if (typeof input === "string") {
+            nextInput = rewritten;
+          } else if (input instanceof Request && rewritten !== url) {
+            nextInput = new Request(rewritten, input);
+          }
+
+          if (!nextInit.credentials) {
+            nextInit.credentials = "include";
+          }
+
+          const headers = new Headers(nextInit.headers || (input instanceof Request ? input.headers : undefined));
+          const token = getSavedToken();
+          if (token && !headers.has("Authorization")) {
+            headers.set("Authorization", "Bearer " + token);
+          }
+          nextInit.headers = headers;
+        }
+
+        const response = await rawFetch(nextInput, nextInit);
+
+        if (isBackend) {
+          if (String(rewritten).includes("/api/logout")) {
+            clearToken();
+          }
+          response.clone().json().then(data => {
+            if (data && typeof data.token === "string" && data.token) {
+              saveToken(data.token);
+            }
+          }).catch(() => {});
+        }
+
+        return response;
+      };
+    })();
+  </script>
 </head>
 <body>
   <div class="register-page">
