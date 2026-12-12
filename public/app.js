@@ -1551,6 +1551,23 @@ const M4_BADGE_CATALOG = [
        AVATAR
     ===================================================== */
 
+    const M4_RENDER_ORIGIN = (
+        typeof window !== "undefined" &&
+        (window.M4_API_BASE || window.API_BASE ||
+            ((location.hostname.endsWith(".web.app") || location.hostname.endsWith(".firebaseapp.com"))
+                ? "https://m4chat-site.onrender.com"
+                : ""))
+    ).replace(/\/+$/, "");
+
+    function resolveAvatarUrl(value) {
+        const raw = String(value || "").trim();
+        if (!raw) return "";
+        if (M4_RENDER_ORIGIN && raw.startsWith("/api/")) {
+            return M4_RENDER_ORIGIN + raw;
+        }
+        return raw;
+    }
+
     function isImageAvatar(value) {
         if (!value) return false;
 
@@ -1573,10 +1590,11 @@ const M4_BADGE_CATALOG = [
         const initial = escapeHTML(getInitial(username));
 
         if (isImageAvatar(avatar)) {
+            const resolvedSrc = resolveAvatarUrl(avatar);
             return `
                 <img
                     class="avatar-image"
-                    src="${escapeHTML(avatar)}"
+                    src="${escapeHTML(resolvedSrc)}"
                     alt="${escapeHTML(username || "Avatar")}"
                     loading="lazy"
                     style="width:100%;height:100%;max-width:100%;max-height:100%;object-fit:cover;object-position:center;border-radius:50%;display:block;"
@@ -4912,7 +4930,7 @@ const M4_BADGE_CATALOG = [
                 if (!isImageAvatar(rawServerAvatar) && fallbackLocalAvatar) {
                     restoreAvatarToServer(fallbackLocalAvatar);
                 } else if (rawServerAvatar.startsWith("/api/avatar/")) {
-                    fetch(rawServerAvatar, { method: "HEAD", cache: "no-store" })
+                    fetch(resolveAvatarUrl(rawServerAvatar), { method: "HEAD", cache: "no-store" })
                         .then(headRes => {
                             if (!headRes.ok && fallbackLocalAvatar && currentUser) {
                                 currentUser.avatar = fallbackLocalAvatar;
