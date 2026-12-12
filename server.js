@@ -481,6 +481,43 @@ async function initDatabase() {
     `);
 
     await pool.query(`
+        CREATE TABLE IF NOT EXISTS user_avatars (
+            username_key VARCHAR(30) PRIMARY KEY,
+            mime_type VARCHAR(50) NOT NULL DEFAULT 'image/jpeg',
+            data_url TEXT NOT NULL,
+            updated_at BIGINT NOT NULL
+        )
+    `);
+
+    try {
+        const legacyAvatars = await pool.query(`
+            SELECT username_key, username, avatar
+            FROM users
+            WHERE avatar LIKE 'data:image/%'
+        `);
+        for (const row of legacyAvatars.rows) {
+            const dataUrl = String(row.avatar || "").trim();
+            const mimeMatch = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
+            if (!mimeMatch) continue;
+            const mimeType = mimeMatch[1].toLowerCase();
+            const ts = Date.now();
+            await pool.query(`
+                INSERT INTO user_avatars (username_key, mime_type, data_url, updated_at)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (username_key) DO UPDATE
+                SET mime_type = EXCLUDED.mime_type,
+                    data_url = EXCLUDED.data_url,
+                    updated_at = EXCLUDED.updated_at
+            `, [row.username_key, mimeType, dataUrl, ts]);
+            const publicUrl = `/api/avatar/${encodeURIComponent(row.username)}?v=${ts}`;
+            await pool.query(`UPDATE users SET avatar = $1 WHERE username_key = $2`, [publicUrl, row.username_key]);
+            await syncUserAvatarInBackground(row.username_key, publicUrl);
+        }
+    } catch (migrateErr) {
+        console.error("[AVATAR MIGRATE]", migrateErr);
+    }
+
+    await pool.query(`
         CREATE TABLE IF NOT EXISTS call_notifications (
             id VARCHAR(150) PRIMARY KEY,
             call_id VARCHAR(150) NOT NULL,
@@ -1200,12 +1237,23 @@ async function changeUsernameDatabase(oldUsername, newUsername) {
             WHERE from_key = $1 OR to_key = $1
         `, [oldKey, newKey, newClean]);
 
+        const currentAvatar = String(current.rows[0]?.avatar || "");
+        const nextAvatarUrl = currentAvatar.startsWith("/api/avatar/")
+            ? `/api/avatar/${encodeURIComponent(newClean)}?v=${Date.now()}`
+            : currentAvatar;
+
+        await client.query(`
+            UPDATE user_avatars
+            SET username_key = $1, updated_at = $2
+            WHERE username_key = $3
+        `, [newKey, Date.now(), oldKey]);
+
         const updated = await client.query(`
             UPDATE users
-            SET username_key = $1, username = $2
-            WHERE username_key = $3
+            SET username_key = $1, username = $2, avatar = $3
+            WHERE username_key = $4
             RETURNING *
-        `, [newKey, newClean, oldKey]);
+        `, [newKey, newClean, nextAvatarUrl, oldKey]);
 
         if (!updated.rows.length) {
             throw new Error("USER_UPDATE_FAILED");
@@ -1214,6 +1262,9 @@ async function changeUsernameDatabase(oldUsername, newUsername) {
         await client.query("COMMIT");
 
         const row = updated.rows[0];
+        if (row.avatar && row.avatar.startsWith("/api/avatar/")) {
+            await syncUserAvatarInBackground(newKey, row.avatar);
+        }
         const nitro = resolveNitroState(
             row.nitro_tier,
             row.nitro_expires_at,
@@ -2300,14 +2351,38 @@ app.get("/api/profile/:username", requireAuth, async (req, res) => {
 });
 
 async function syncUserAvatarInBackground(usernameKey, newAvatar) {
-    if (!usernameKey || !newAvatar) return;
+    if (!usernameKey) return;
+    const val = String(newAvatar || "");
     await Promise.allSettled([
-        pool.query(`UPDATE posts SET author_avatar = $1 WHERE author_key = $2`, [newAvatar, usernameKey]),
-        pool.query(`UPDATE stories SET author_avatar = $1 WHERE author_key = $2`, [newAvatar, usernameKey]),
-        pool.query(`UPDATE post_comments SET author_avatar = $1 WHERE author_key = $2`, [newAvatar, usernameKey]),
-        pool.query(`UPDATE messages SET sender_avatar = $1 WHERE sender_key = $2`, [newAvatar, usernameKey]),
-        pool.query(`UPDATE group_messages SET sender_avatar = $1 WHERE sender_key = $2`, [newAvatar, usernameKey])
+        pool.query(`UPDATE posts SET author_avatar = $1 WHERE author_key = $2`, [val, usernameKey]),
+        pool.query(`UPDATE stories SET author_avatar = $1 WHERE author_key = $2`, [val, usernameKey]),
+        pool.query(`UPDATE post_comments SET author_avatar = $1 WHERE author_key = $2`, [val, usernameKey]),
+        pool.query(`UPDATE messages SET sender_avatar = $1 WHERE sender_key = $2`, [val, usernameKey]),
+        pool.query(`UPDATE group_messages SET sender_avatar = $1 WHERE sender_key = $2`, [val, usernameKey])
     ]);
+}
+
+async function persistUserAvatarRecord(usernameKey, username, avatarInput) {
+    const cleanInput = String(avatarInput || "").trim();
+    if (!cleanInput) {
+        await pool.query(`DELETE FROM user_avatars WHERE username_key = $1`, [usernameKey]);
+        return "";
+    }
+    const mimeMatch = cleanInput.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
+    if (mimeMatch) {
+        const mimeType = mimeMatch[1].toLowerCase();
+        const updatedAt = Date.now();
+        await pool.query(`
+            INSERT INTO user_avatars (username_key, mime_type, data_url, updated_at)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (username_key) DO UPDATE
+            SET mime_type = EXCLUDED.mime_type,
+                data_url = EXCLUDED.data_url,
+                updated_at = EXCLUDED.updated_at
+        `, [usernameKey, mimeType, cleanInput, updatedAt]);
+        return `/api/avatar/${encodeURIComponent(username)}?v=${updatedAt}`;
+    }
+    return cleanInput;
 }
 
 async function handleSaveAvatar(req, res) {
@@ -2333,13 +2408,19 @@ async function handleSaveAvatar(req, res) {
             });
         }
 
+        const storedAvatar = await persistUserAvatarRecord(
+            req.user.usernameKey,
+            req.user.username,
+            avatar
+        );
+
         await pool.query(`
             UPDATE users
             SET avatar = $1
             WHERE username_key = $2
-        `, [avatar, req.user.usernameKey]);
+        `, [storedAvatar, req.user.usernameKey]);
 
-        await syncUserAvatarInBackground(req.user.usernameKey, avatar);
+        await syncUserAvatarInBackground(req.user.usernameKey, storedAvatar);
 
         const fresh = await getUser(req.user.username);
 
@@ -2379,6 +2460,61 @@ async function handleSaveAvatar(req, res) {
         });
     }
 }
+
+app.get("/api/avatar/:username", async (req, res) => {
+    try {
+        const key = normalizeUsername(req.params.username);
+        if (!key) return res.status(400).end();
+
+        let dataUrl = "";
+        let mimeType = "image/jpeg";
+
+        const avRes = await pool.query(
+            `SELECT mime_type, data_url FROM user_avatars WHERE username_key = $1 LIMIT 1`,
+            [key]
+        );
+
+        if (avRes.rows.length && avRes.rows[0].data_url) {
+            dataUrl = String(avRes.rows[0].data_url);
+            mimeType = String(avRes.rows[0].mime_type || "image/jpeg");
+        } else {
+            const uRes = await pool.query(
+                `SELECT avatar FROM users WHERE username_key = $1 LIMIT 1`,
+                [key]
+            );
+            const fallbackAvatar = String(uRes.rows[0]?.avatar || "").trim();
+            if (fallbackAvatar.startsWith("data:image/")) {
+                dataUrl = fallbackAvatar;
+            } else if (/^https?:\/\//i.test(fallbackAvatar)) {
+                return res.redirect(302, fallbackAvatar);
+            }
+        }
+
+        if (!dataUrl) {
+            return res.status(404).end();
+        }
+
+        const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/i);
+        if (!match) {
+            return res.status(404).end();
+        }
+
+        const finalMime = match[1].toLowerCase() || mimeType;
+        const imgBuffer = Buffer.from(match[2], "base64");
+
+        res.setHeader("Content-Type", finalMime);
+        res.setHeader("Content-Length", imgBuffer.length);
+        res.setHeader("Access-Control-Allow-Origin", "*");
+        res.setHeader(
+            "Cache-Control",
+            req.query.v ? "public, max-age=31536000, immutable" : "public, max-age=300"
+        );
+        return res.send(imgBuffer);
+    } catch (error) {
+        console.error("[GET AVATAR IMAGE]", error);
+        return res.status(500).end();
+    }
+});
 
 app.get("/api/avatar", requireAuth, async (req, res) => {
     return res.json({
@@ -2422,7 +2558,14 @@ async function handleUpdateProfile(req, res) {
             });
         }
 
-        const nextAvatarParam = removeAvatar ? "" : (rawAvatar || null);
+        let storedAvatar = null;
+        if (removeAvatar) {
+            storedAvatar = await persistUserAvatarRecord(req.user.usernameKey, req.user.username, "");
+        } else if (rawAvatar) {
+            storedAvatar = await persistUserAvatarRecord(req.user.usernameKey, req.user.username, rawAvatar);
+        }
+
+        const nextAvatarParam = storedAvatar;
         const nextCoverParam = removeCover ? "" : (rawCover || null);
 
         const result = await pool.query(`
@@ -2460,7 +2603,7 @@ async function handleUpdateProfile(req, res) {
 
         const row = result.rows[0];
 
-        if (rawAvatar) {
+        if (removeAvatar || rawAvatar) {
             await syncUserAvatarInBackground(req.user.usernameKey, row.avatar);
             io.emit("user_avatar", {
                 username: row.username,
@@ -3751,6 +3894,7 @@ app.get("/api/stories", requireAuth, async (req, res) => {
                 s.author_username,
                 COALESCE(NULLIF(u.avatar, ''), s.author_avatar, '') AS avatar,
                 COALESCE(u.verified, FALSE) AS verified,
+                COALESCE(u.badges, '[]') AS badges,
                 COALESCE(u.nitro_tier, 'none') AS nitro_tier,
                 COALESCE(u.nitro_months, 0) AS nitro_months,
                 COALESCE(u.nitro_expires_at, 0) AS nitro_expires_at,
@@ -5926,17 +6070,18 @@ io.on("connection", socket => {
             }
 
             const userKey = normalizeUsername(socketUsername);
+            const storedAvatar = await persistUserAvatarRecord(userKey, socketUsername, avatar);
 
             await pool.query(`
                 UPDATE users
                 SET avatar = $1
                 WHERE username_key = $2
             `, [
-                avatar,
+                storedAvatar,
                 userKey
             ]);
 
-            await syncUserAvatarInBackground(userKey, avatar);
+            await syncUserAvatarInBackground(userKey, storedAvatar);
             const fresh = await getUser(socketUsername);
 
             io.emit("user_avatar", {
@@ -6001,6 +6146,9 @@ io.on("connection", socket => {
             }
 
             const userKey = normalizeUsername(socketUsername);
+            const storedAvatar = rawAvatar
+                ? await persistUserAvatarRecord(userKey, socketUsername, rawAvatar)
+                : "";
 
             const result = await pool.query(`
                 UPDATE users
@@ -6012,7 +6160,7 @@ io.on("connection", socket => {
                 RETURNING username, avatar, bio, cover
             `, [
                 bio,
-                rawAvatar,
+                storedAvatar,
                 rawCover,
                 userKey
             ]);
@@ -7189,6 +7337,7 @@ const M4_GDRIVE_CONFIG = {
 
 const M4_BACKUP_TABLES = [
     "users",
+    "user_avatars",
     "call_notifications",
     "wallet_transactions",
     "messages",
@@ -7241,6 +7390,12 @@ async function m4BuildBackupSnapshot() {
         const selectExprs = colsMeta.map(c => {
             const col = c.column_name;
             if (c.data_type === "text" || c.data_type === "character varying") {
+                if (table === "user_avatars" && col === "data_url") {
+                    return `CASE WHEN LENGTH("${col}") > 900000 THEN '' ELSE "${col}" END AS "${col}"`;
+                }
+                if (table === "users" && (col === "avatar" || col === "cover")) {
+                    return `CASE WHEN LENGTH("${col}") > 900000 THEN '' ELSE "${col}" END AS "${col}"`;
+                }
                 if (col === "shared_post") {
                     return `CASE WHEN LENGTH("${col}") > 150000 THEN '' ELSE "${col}" END AS "${col}"`;
                 }
