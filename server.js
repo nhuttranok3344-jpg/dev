@@ -2366,9 +2366,12 @@ async function persistUserAvatarRecord(usernameKey, username, avatarInput) {
     const cleanInput = String(avatarInput || "").trim();
     if (!cleanInput) {
         await pool.query(`DELETE FROM user_avatars WHERE username_key = $1`, [usernameKey]);
+        if (typeof m4ScheduleBackupToDrive === "function") {
+            m4ScheduleBackupToDrive("avatar_deleted", 5000);
+        }
         return "";
     }
-    const mimeMatch = cleanInput.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
+    const mimeMatch = cleanInput.match(/^data:(image\/[a-zA-Z0-9.+-]+)(?:;[^,]+)?;base64,/i);
     if (mimeMatch) {
         const mimeType = mimeMatch[1].toLowerCase();
         const updatedAt = Date.now();
@@ -2380,6 +2383,9 @@ async function persistUserAvatarRecord(usernameKey, username, avatarInput) {
                 data_url = EXCLUDED.data_url,
                 updated_at = EXCLUDED.updated_at
         `, [usernameKey, mimeType, cleanInput, updatedAt]);
+        if (typeof m4ScheduleBackupToDrive === "function") {
+            m4ScheduleBackupToDrive("avatar_updated", 5000);
+        }
         return `/api/avatar/${encodeURIComponent(username)}?v=${updatedAt}`;
     }
     return cleanInput;
@@ -2494,17 +2500,18 @@ app.get("/api/avatar/:username", async (req, res) => {
             return res.status(404).end();
         }
 
-        const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/i);
+        const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+)(?:;[^,]+)?;base64,([\s\S]+)$/i);
         if (!match) {
             return res.status(404).end();
         }
 
         const finalMime = match[1].toLowerCase() || mimeType;
-        const imgBuffer = Buffer.from(match[2], "base64");
+        const imgBuffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
 
         res.setHeader("Content-Type", finalMime);
         res.setHeader("Content-Length", imgBuffer.length);
         res.setHeader("Access-Control-Allow-Origin", "*");
+        res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
         res.setHeader(
             "Cache-Control",
             req.query.v ? "public, max-age=31536000, immutable" : "public, max-age=300"
@@ -7355,6 +7362,16 @@ const M4_BACKUP_TABLES = [
 ];
 
 let m4IsBackingUp = false;
+let m4BackupDebounceTimer = null;
+
+function m4ScheduleBackupToDrive(reason = "change", delayMs = 5000) {
+    if (!m4IsDriveConfigured()) return;
+    if (m4BackupDebounceTimer) clearTimeout(m4BackupDebounceTimer);
+    m4BackupDebounceTimer = setTimeout(() => {
+        m4BackupDebounceTimer = null;
+        m4RunBackupToDrive(reason).catch(() => {});
+    }, delayMs);
+}
 
 function m4IsDriveConfigured() {
     return Boolean(M4_GDRIVE_CONFIG.webhookUrl && M4_GDRIVE_CONFIG.secret);
@@ -7391,10 +7408,10 @@ async function m4BuildBackupSnapshot() {
             const col = c.column_name;
             if (c.data_type === "text" || c.data_type === "character varying") {
                 if (table === "user_avatars" && col === "data_url") {
-                    return `CASE WHEN LENGTH("${col}") > 900000 THEN '' ELSE "${col}" END AS "${col}"`;
+                    return `CASE WHEN LENGTH("${col}") > 2500000 THEN '' ELSE "${col}" END AS "${col}"`;
                 }
                 if (table === "users" && (col === "avatar" || col === "cover")) {
-                    return `CASE WHEN LENGTH("${col}") > 900000 THEN '' ELSE "${col}" END AS "${col}"`;
+                    return `CASE WHEN LENGTH("${col}") > 2500000 THEN '' ELSE "${col}" END AS "${col}"`;
                 }
                 if (col === "shared_post") {
                     return `CASE WHEN LENGTH("${col}") > 150000 THEN '' ELSE "${col}" END AS "${col}"`;
@@ -7436,6 +7453,9 @@ async function m4ApplyBackupSnapshot(snapshot) {
 
         let inserted = 0;
         for (const row of block.rows) {
+            if (table === "user_avatars" && !String(row.data_url || "").trim()) {
+                continue;
+            }
             const values = validCols.map(c => (row[c] === undefined ? null : row[c]));
             const r = await pool.query(insertSql, values);
             inserted += r.rowCount || 0;
