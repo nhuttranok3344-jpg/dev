@@ -886,18 +886,57 @@ document.addEventListener("DOMContentLoaded", () => {
             .avatar-image {
                 width: 100% !important;
                 height: 100% !important;
+                max-width: 100% !important;
+                max-height: 100% !important;
                 border-radius: 50% !important;
                 object-fit: cover !important;
+                object-position: center !important;
                 display: block !important;
+                flex-shrink: 0 !important;
             }
             .avatar-letter {
                 width: 100% !important;
                 height: 100% !important;
+                max-width: 100% !important;
+                max-height: 100% !important;
                 border-radius: 50% !important;
                 display: flex !important;
                 align-items: center !important;
                 justify-content: center !important;
                 line-height: 1 !important;
+                overflow: hidden !important;
+                flex-shrink: 0 !important;
+            }
+            #userAvatar,
+            #chatUserAvatar,
+            #privateAvatar,
+            #accountAvatar,
+            #settingsAvatar,
+            #socialSidebarAvatar,
+            #socialMyAvatar,
+            #composerAvatar,
+            [data-m4-social-avatar],
+            .message-avatar {
+                overflow: hidden !important;
+                border-radius: 50% !important;
+                aspect-ratio: 1 / 1 !important;
+                flex-shrink: 0 !important;
+                padding: 0 !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                box-sizing: border-box !important;
+            }
+            .dm-avatar {
+                position: relative !important;
+                aspect-ratio: 1 / 1 !important;
+                border-radius: 50% !important;
+                flex-shrink: 0 !important;
+                padding: 0 !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                box-sizing: border-box !important;
             }
             /* =====================================================
                M4 VOICE CALL UI & HEADER BUTTON
@@ -983,6 +1022,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 position: relative;
                 width: 92px;
                 height: 92px;
+                min-width: 92px;
+                min-height: 92px;
+                max-width: 92px;
+                max-height: 92px;
+                aspect-ratio: 1 / 1;
+                flex-shrink: 0;
+                padding: 0;
                 margin: 0 auto 16px;
                 border-radius: 50%;
                 display: flex;
@@ -4792,15 +4838,23 @@ const M4_BADGE_CATALOG = [
             }
 
             const rawServerAvatar = String(data.user.avatar || "").trim();
-            const avatarStorageKey = `m4_avatar_${normalize(data.user.username)}`;
+            const normUser = normalize(data.user.username);
+            const avatarStorageKey = `m4_avatar_${normUser}`;
+            const avatarDataStorageKey = `m4_avatar_data_${normUser}`;
             let localSavedAvatar = "";
+            let localSavedDataAvatar = "";
             try {
                 localSavedAvatar = String(localStorage.getItem(avatarStorageKey) || "").trim();
+                localSavedDataAvatar = String(localStorage.getItem(avatarDataStorageKey) || "").trim();
             } catch {}
+
+            const fallbackLocalAvatar = isImageAvatar(localSavedDataAvatar)
+                ? localSavedDataAvatar
+                : (isImageAvatar(localSavedAvatar) ? localSavedAvatar : "");
 
             const resolvedAvatar = isImageAvatar(rawServerAvatar)
                 ? rawServerAvatar
-                : (isImageAvatar(localSavedAvatar) ? localSavedAvatar : getInitial(data.user.username));
+                : (fallbackLocalAvatar || getInitial(data.user.username));
 
             currentUser = {
                 username: String(data.user.username),
@@ -4813,25 +4867,44 @@ const M4_BADGE_CATALOG = [
                 language: data.user.language || localStorage.getItem("m4_lang") || "vi"
             };
 
+            const restoreAvatarToServer = dataToRestore => {
+                if (!isImageAvatar(dataToRestore)) return;
+                requestJSON("/api/avatar", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ avatar: dataToRestore })
+                }).then(syncRes => {
+                    const synced = syncRes?.avatar || syncRes?.user?.avatar;
+                    if (synced && currentUser) {
+                        currentUser.avatar = synced;
+                        avatarCache.set(normalize(currentUser.username), synced);
+                        try { localStorage.setItem(avatarStorageKey, synced); } catch {}
+                        updateCurrentUserUI();
+                    }
+                }).catch(() => {});
+            };
+
             if (isImageAvatar(resolvedAvatar)) {
-                avatarCache.set(normalize(currentUser.username), resolvedAvatar);
+                avatarCache.set(normUser, resolvedAvatar);
                 try {
                     localStorage.setItem(avatarStorageKey, resolvedAvatar);
+                    if (resolvedAvatar.startsWith("data:image/")) {
+                        localStorage.setItem(avatarDataStorageKey, resolvedAvatar);
+                    }
                 } catch {}
-                if (!isImageAvatar(rawServerAvatar) && isImageAvatar(localSavedAvatar)) {
-                    requestJSON("/api/avatar", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ avatar: localSavedAvatar })
-                    }).then(syncRes => {
-                        const synced = syncRes?.avatar || syncRes?.user?.avatar;
-                        if (synced && currentUser) {
-                            currentUser.avatar = synced;
-                            avatarCache.set(normalize(currentUser.username), synced);
-                            try { localStorage.setItem(avatarStorageKey, synced); } catch {}
-                            updateCurrentUserUI();
-                        }
-                    }).catch(() => {});
+                if (!isImageAvatar(rawServerAvatar) && fallbackLocalAvatar) {
+                    restoreAvatarToServer(fallbackLocalAvatar);
+                } else if (rawServerAvatar.startsWith("/api/avatar/")) {
+                    fetch(rawServerAvatar, { method: "HEAD", cache: "no-store" })
+                        .then(headRes => {
+                            if (!headRes.ok && fallbackLocalAvatar && currentUser) {
+                                currentUser.avatar = fallbackLocalAvatar;
+                                avatarCache.set(normUser, fallbackLocalAvatar);
+                                updateCurrentUserUI();
+                                restoreAvatarToServer(fallbackLocalAvatar);
+                            }
+                        })
+                        .catch(() => {});
                 }
             }
             if (currentUser.language && window.M4_I18N && window.M4_I18N.getLanguage() !== currentUser.language) {
@@ -4926,9 +4999,15 @@ const M4_BADGE_CATALOG = [
         socket.on("current_user", user => {
             if (!user) return;
 
+            const preservedAvatar =
+                !isImageAvatar(user.avatar) && isImageAvatar(currentUser?.avatar)
+                    ? currentUser.avatar
+                    : user.avatar;
+
             currentUser = {
                 ...currentUser,
-                ...user
+                ...user,
+                avatar: preservedAvatar
             };
             if (user.language && window.M4_I18N && window.M4_I18N.getLanguage() !== user.language) {
                 window.M4_I18N.setLanguage(user.language, false);
@@ -6850,6 +6929,11 @@ const M4_BADGE_CATALOG = [
     async function updateAvatar(avatar) {
         if (!avatar) return;
         const previousAvatar = currentUser?.avatar || "";
+        if (currentUser && String(avatar).startsWith("data:image/")) {
+            try {
+                localStorage.setItem(`m4_avatar_data_${normalize(currentUser.username)}`, avatar);
+            } catch {}
+        }
 
         try {
             const res = await requestJSON("/api/avatar", {
@@ -6864,6 +6948,9 @@ const M4_BADGE_CATALOG = [
                 avatarCache.set(normalize(currentUser.username), savedAvatar);
                 try {
                     localStorage.setItem(`m4_avatar_${normalize(currentUser.username)}`, savedAvatar);
+                    if (String(savedAvatar).startsWith("data:image/")) {
+                        localStorage.setItem(`m4_avatar_data_${normalize(currentUser.username)}`, savedAvatar);
+                    }
                 } catch {}
                 updateCurrentUserUI();
                 updateUserAvatar(currentUser.username, savedAvatar);
