@@ -1508,9 +1508,11 @@ const M4_BADGE_CATALOG = [
     }
 
     function renderAvatar(value, username = "") {
+        const cached = username ? avatarCache.get(normalize(username)) : "";
         const avatar = String(
-            value || getInitial(username)
+            value || cached || getInitial(username)
         ).trim();
+        const initial = escapeHTML(getInitial(username));
 
         if (isImageAvatar(avatar)) {
             return `
@@ -1519,13 +1521,14 @@ const M4_BADGE_CATALOG = [
                     src="${escapeHTML(avatar)}"
                     alt="${escapeHTML(username || "Avatar")}"
                     loading="lazy"
-                >
+                    onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';"
+                ><span class="avatar-letter" style="display:none;">${initial}</span>
             `;
         }
 
         return `
             <span class="avatar-letter">
-                ${escapeHTML(avatar || getInitial(username))}
+                ${escapeHTML(avatar || initial)}
             </span>
         `;
     }
@@ -4788,15 +4791,49 @@ const M4_BADGE_CATALOG = [
                 throw new Error("Bạn chưa đăng nhập.");
             }
 
+            const rawServerAvatar = String(data.user.avatar || "").trim();
+            const avatarStorageKey = `m4_avatar_${normalize(data.user.username)}`;
+            let localSavedAvatar = "";
+            try {
+                localSavedAvatar = String(localStorage.getItem(avatarStorageKey) || "").trim();
+            } catch {}
+
+            const resolvedAvatar = isImageAvatar(rawServerAvatar)
+                ? rawServerAvatar
+                : (isImageAvatar(localSavedAvatar) ? localSavedAvatar : getInitial(data.user.username));
+
             currentUser = {
                 username: String(data.user.username),
-                avatar: data.user.avatar || getInitial(data.user.username),
+                avatar: resolvedAvatar,
                 bio: data.user.bio || "",
                 cover: data.user.cover || "",
                 friendCount: Number(data.user.friendCount ?? 0),
                 verified: Boolean(data.user.verified),
+                badges: Array.isArray(data.user.badges) ? data.user.badges : [],
                 language: data.user.language || localStorage.getItem("m4_lang") || "vi"
             };
+
+            if (isImageAvatar(resolvedAvatar)) {
+                avatarCache.set(normalize(currentUser.username), resolvedAvatar);
+                try {
+                    localStorage.setItem(avatarStorageKey, resolvedAvatar);
+                } catch {}
+                if (!isImageAvatar(rawServerAvatar) && isImageAvatar(localSavedAvatar)) {
+                    requestJSON("/api/avatar", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ avatar: localSavedAvatar })
+                    }).then(syncRes => {
+                        const synced = syncRes?.avatar || syncRes?.user?.avatar;
+                        if (synced && currentUser) {
+                            currentUser.avatar = synced;
+                            avatarCache.set(normalize(currentUser.username), synced);
+                            try { localStorage.setItem(avatarStorageKey, synced); } catch {}
+                            updateCurrentUserUI();
+                        }
+                    }).catch(() => {});
+                }
+            }
             if (currentUser.language && window.M4_I18N && window.M4_I18N.getLanguage() !== currentUser.language) {
                 window.M4_I18N.setLanguage(currentUser.language, false);
             }
@@ -5142,20 +5179,58 @@ const M4_BADGE_CATALOG = [
             renderStoriesBar();
         });
 
+        socket.on("story_liked", data => {
+            if (!data?.storyId) return;
+            socialStories = socialStories.map(s =>
+                String(s.id) === String(data.storyId)
+                    ? {
+                        ...s,
+                        likesCount: Number(data.likesCount) || 0,
+                        ...(isCurrentUser(data.byUser) ? { liked: !!data.liked } : {})
+                    }
+                    : s
+            );
+            renderStoriesBar();
+        });
+
+        socket.on("post_shared_to_story", data => {
+            if (!data?.postId) return;
+            const count = Number(data.sharesToStoryCount);
+            if (!Number.isFinite(count)) return;
+            socialPosts = socialPosts.map(p =>
+                String(p.id) === String(data.postId) ? { ...p, sharesToStoryCount: count } : p
+            );
+        });
+
+        socket.on("account_banned", data => {
+            showToast(data?.message || "Tài khoản của bạn đã bị khóa.", "error");
+            setTimeout(() => {
+                window.location.replace("/ban");
+            }, 900);
+        });
+
         socket.on("profile_updated", data => {
             if (!data || !data.username) return;
 
-            if (data.avatar) {
+            if (data.avatar !== undefined) {
                 updateUserAvatar(data.username, data.avatar);
             }
 
             if (currentUser && normalize(currentUser.username) === normalize(data.username)) {
+                const nextAvatar = data.avatar !== undefined
+                    ? (data.avatar || getInitial(currentUser.username))
+                    : currentUser.avatar;
                 currentUser = {
                     ...currentUser,
-                    avatar: data.avatar || currentUser.avatar,
+                    avatar: nextAvatar,
                     bio: data.bio !== undefined ? data.bio : currentUser.bio,
                     cover: data.cover !== undefined ? data.cover : currentUser.cover
                 };
+                try {
+                    const key = `m4_avatar_${normalize(currentUser.username)}`;
+                    if (isImageAvatar(nextAvatar)) localStorage.setItem(key, nextAvatar);
+                    else localStorage.removeItem(key);
+                } catch {}
                 updateCurrentUserUI();
             }
 
@@ -5487,7 +5562,12 @@ const M4_BADGE_CATALOG = [
                 currentUser &&
                 normalize(currentUser.username) === normalize(data.username)
             ) {
-                currentUser.avatar = data.avatar;
+                currentUser.avatar = data.avatar || getInitial(currentUser.username);
+                try {
+                    const key = `m4_avatar_${normalize(currentUser.username)}`;
+                    if (isImageAvatar(currentUser.avatar)) localStorage.setItem(key, currentUser.avatar);
+                    else localStorage.removeItem(key);
+                } catch {}
                 updateCurrentUserUI();
             }
         });
@@ -5500,6 +5580,16 @@ const M4_BADGE_CATALOG = [
             const oldUsername = data.oldUsername || currentUser.username;
 
             currentUser.username = data.username;
+            if (data.avatar) {
+                currentUser.avatar = data.avatar;
+            }
+            if (isImageAvatar(currentUser.avatar)) {
+                avatarCache.set(normalize(currentUser.username), currentUser.avatar);
+                try {
+                    localStorage.removeItem(`m4_avatar_${normalize(oldUsername)}`);
+                    localStorage.setItem(`m4_avatar_${normalize(currentUser.username)}`, currentUser.avatar);
+                } catch {}
+            }
 
             updateCurrentUserUI();
 
@@ -5526,9 +5616,16 @@ const M4_BADGE_CATALOG = [
         /* AVATAR UPDATED */
 
         socket.on("avatar_updated", data => {
-            if (!data) return;
+            if (!data || !currentUser) return;
 
-            if (data.avatar) currentUser.avatar = data.avatar;
+            if (data.avatar) {
+                currentUser.avatar = data.avatar;
+                try {
+                    const key = `m4_avatar_${normalize(currentUser.username)}`;
+                    if (isImageAvatar(data.avatar)) localStorage.setItem(key, data.avatar);
+                    else localStorage.removeItem(key);
+                } catch {}
+            }
 
             updateCurrentUserUI();
             updateUserAvatar(currentUser.username, currentUser.avatar);
@@ -6399,10 +6496,41 @@ const M4_BADGE_CATALOG = [
 
     function updateUserAvatar(username, avatar) {
         if (!username) return;
-        if (avatar) avatarCache.set(normalize(username), avatar);
+        const normKey = normalize(username);
+        if (avatar) {
+            avatarCache.set(normKey, avatar);
+        } else {
+            avatarCache.delete(normKey);
+        }
+
+        if (Array.isArray(socialPosts) && socialPosts.length) {
+            let changedPosts = false;
+            socialPosts.forEach(p => {
+                if (normalize(p.username) === normKey) {
+                    p.avatar = avatar || "";
+                    changedPosts = true;
+                }
+            });
+            if (changedPosts && typeof renderSocialFeed === "function") {
+                try { renderSocialFeed(); } catch {}
+            }
+        }
+
+        if (Array.isArray(socialStories) && socialStories.length) {
+            let changedStories = false;
+            socialStories.forEach(s => {
+                if (normalize(s.username) === normKey) {
+                    s.avatar = avatar || "";
+                    changedStories = true;
+                }
+            });
+            if (changedStories && typeof renderStoriesBar === "function") {
+                try { renderStoriesBar(); } catch {}
+            }
+        }
 
         document.querySelectorAll(".dm-user").forEach(element => {
-            if (normalize(element.dataset.user) !== normalize(username)) return;
+            if (normalize(element.dataset.user) !== normKey) return;
 
             const target = element.querySelector(".dm-avatar");
             if (!target) return;
@@ -6420,7 +6548,7 @@ const M4_BADGE_CATALOG = [
         });
 
         document.querySelectorAll(".message-row").forEach(row => {
-            if (normalize(row.dataset.username) !== normalize(username)) return;
+            if (normalize(row.dataset.username) !== normKey) return;
 
             const avatarElement = row.querySelector(".message-avatar");
             if (!avatarElement) return;
@@ -6665,9 +6793,9 @@ const M4_BADGE_CATALOG = [
        AVATAR UPLOAD
     ===================================================== */
 
-    function compressAvatarDataUrl(dataUrl, maxSide = 512) {
+    function compressAvatarDataUrl(dataUrl, maxSide = 360) {
         return new Promise(resolve => {
-            if (!dataUrl || dataUrl.length < 450 * 1024 || dataUrl.startsWith("data:image/gif")) {
+            if (!dataUrl || dataUrl.length < 90 * 1024 || dataUrl.startsWith("data:image/gif")) {
                 resolve(dataUrl);
                 return;
             }
@@ -6686,7 +6814,7 @@ const M4_BADGE_CATALOG = [
                         return;
                     }
                     ctx.drawImage(img, 0, 0, w, h);
-                    const compressed = canvas.toDataURL("image/jpeg", 0.88);
+                    const compressed = canvas.toDataURL("image/jpeg", 0.86);
                     resolve(compressed && compressed.length < dataUrl.length ? compressed : dataUrl);
                 } catch {
                     resolve(dataUrl);
@@ -6706,7 +6834,7 @@ const M4_BADGE_CATALOG = [
             file,
             15 * 1024 * 1024,
             async rawAvatar => {
-                const avatar = await compressAvatarDataUrl(rawAvatar, 512);
+                const avatar = await compressAvatarDataUrl(rawAvatar, 360);
                 if (currentUser) {
                     currentUser.avatar = avatar;
                     updateCurrentUserUI();
@@ -6733,11 +6861,12 @@ const M4_BADGE_CATALOG = [
             const savedAvatar = res?.avatar || res?.user?.avatar || avatar;
             if (currentUser) {
                 currentUser.avatar = savedAvatar;
+                avatarCache.set(normalize(currentUser.username), savedAvatar);
+                try {
+                    localStorage.setItem(`m4_avatar_${normalize(currentUser.username)}`, savedAvatar);
+                } catch {}
                 updateCurrentUserUI();
                 updateUserAvatar(currentUser.username, savedAvatar);
-            }
-            if (socket?.connected) {
-                socket.emit("update_avatar", { avatar: savedAvatar });
             }
             showToast("Đã lưu ảnh đại diện!", "success");
         } catch (error) {
