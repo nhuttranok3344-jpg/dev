@@ -900,12 +900,24 @@ document.addEventListener("DOMContentLoaded", () => {
                 max-width: 100% !important;
                 max-height: 100% !important;
                 border-radius: 50% !important;
-                display: flex !important;
+                display: flex;
                 align-items: center !important;
                 justify-content: center !important;
                 line-height: 1 !important;
                 overflow: hidden !important;
                 flex-shrink: 0 !important;
+            }
+            .avatar-letter[style*="display: none"],
+            .avatar-letter[style*="display:none"] {
+                display: none !important;
+            }
+            :where(#userAvatar, #chatUserAvatar, #socialSidebarAvatar, #socialMyAvatar, #composerAvatar, .message-avatar, .dm-avatar) {
+                width: 38px;
+                height: 38px;
+            }
+            :where(#privateAvatar, #accountAvatar, #settingsAvatar) {
+                width: 64px;
+                height: 64px;
             }
             #userAvatar,
             #chatUserAvatar,
@@ -1567,7 +1579,8 @@ const M4_BADGE_CATALOG = [
                     src="${escapeHTML(avatar)}"
                     alt="${escapeHTML(username || "Avatar")}"
                     loading="lazy"
-                    onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';"
+                    style="width:100%;height:100%;max-width:100%;max-height:100%;object-fit:cover;object-position:center;border-radius:50%;display:block;"
+                    onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.setProperty('display','flex','important');"
                 ><span class="avatar-letter" style="display:none;">${initial}</span>
             `;
         }
@@ -2029,10 +2042,14 @@ const M4_BADGE_CATALOG = [
                 `/api/profile/${encodeURIComponent(username)}`
             );
             if (res?.profile && currentUser && normalize(res.profile.username) === normalize(currentUser.username)) {
+                const nextProfileAvatar =
+                    !isImageAvatar(res.profile.avatar) && isImageAvatar(currentUser.avatar)
+                        ? currentUser.avatar
+                        : (res.profile.avatar || currentUser.avatar);
                 currentUser = {
                     ...currentUser,
                     username: res.profile.username,
-                    avatar: res.profile.avatar || currentUser.avatar,
+                    avatar: nextProfileAvatar,
                     bio: res.profile.bio || "",
                     cover: res.profile.cover || "",
                     friendCount: Number(res.profile.friendCount ?? currentUser.friendCount ?? 0),
